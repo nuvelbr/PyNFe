@@ -173,15 +173,15 @@ nota_fiscal.adicionar_produto_servico(
 )
 ```
 
-### Example: exempt product (CST 222)
+### Example: product without an item group (CST 410)
 
 ```python
 nota_fiscal.adicionar_produto_servico(
     # ... product fields ...
 
-    # Exempt IBSCBS — only CST and cClassTrib, no amounts
-    ibscbs_cst="222",
-    ibscbs_c_class_trib="000002",
+    # Only CST and cClassTrib, no amounts
+    ibscbs_cst="410",
+    ibscbs_c_class_trib="410001",
 )
 ```
 
@@ -292,12 +292,12 @@ The `<IBSCBS>` group is added as a direct child of `<imposto>`, after `<COFINS>`
 </det>
 ```
 
-For non-taxed CSTs (e.g. 222 — exemption):
+For CSTs without an item group (e.g. 410):
 
 ```xml
 <IBSCBS>
-  <CST>222</CST>
-  <cClassTrib>000002</cClassTrib>
+  <CST>410</CST>
+  <cClassTrib>410001</cClassTrib>
 </IBSCBS>
 ```
 
@@ -366,17 +366,15 @@ The totals live in a group **separate** from `<ICMSTot>`, as a sibling inside `<
 
 ## Serialization rules
 
-### Taxed CSTs (emit `gIBSCBS` with amounts)
+### Item group routing (official `SITR_IND_*` indicators)
 
-CSTs: 000, 010, 200, 400, 510, 600, 620, 800, 810, 900
+Source of truth: `IBSCBS_CST_GIBSCBS` and `IBSCBS_CST_GIBSCBS_MONO` in `pynfe/utils/flags.py`.
 
-These CSTs generate the full `<gIBSCBS>` subgroup with `vBC`, `gIBSUF`, `gIBSMun`, `vIBS` and `gCBS`.
+- `<gIBSCBS>` (`vBC`, `gIBSUF`, `gIBSMun`, `vIBS`, `gCBS`): 000, 010, 011, 200, 220, 221, 222, 510, 515, 550, 830
+- `<gIBSCBSMono>`: 620
+- Any other CST (e.g. 400, 410, 800, 810, 811, 820): only `<CST>` and `<cClassTrib>`
 
-### Non-taxed CSTs (only CST + cClassTrib)
-
-CSTs: 100, 110, 222, 300, 410
-
-These CSTs generate only `<CST>` and `<cClassTrib>`, without `<gIBSCBS>`.
+Only items that emit an item group contribute to `<IBSCBSTot>`, so the item sum always equals the total; values passed for a CST without a group are ignored.
 
 ### Other rules
 

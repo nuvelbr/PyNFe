@@ -36,10 +36,11 @@ The implementation covers:
 - `cMunFGIBS` in the header (Group B)
 - `vNF` **does NOT include** IBS/CBS (forbidden in 2025-2026)
 - `finNFe=5` (Debit Note) and `finNFe=6` (Credit Note)
-- Entity fields for IS (Selective Tax) — **stored but not serialized** until the schema supports it (2027)
+- IS (Selective Tax): `<IS>` per item (three-digit `CSTIS`, ad valorem and ad rem), `<ISTot>` and `<vNFTot>`, emitted only when an item carries `is_cst_selec`
+- Per-item deferral (`gDif`) and rate reduction (`gRed`) inside `<gIBSCBS>`, with real `vDif` totals
 - Single-phase taxation (`gIBSCBSMono`) for CST 620 — fuels and other products under the IBS/CBS single-phase regime
 
-**Does not include** (yet): Split Payment, cashback, assisted assessment events, Group VB (item total), Group VC (DF-e referencing), Group BB (payment anticipation), per-item deferral (`gDif`), per-item tax refund (`gDevTrib`), per-item rate reduction (`gRed`), credit reversal (`gEstornoCred`), per-item presumed credit (`gCredPresOper`, `gCredPresIBSZFM`).
+**Does not include** (yet): Split Payment, cashback, assisted assessment events, Group VB (item total), Group VC (DF-e referencing), Group BB (payment anticipation), per-item tax refund (`gDevTrib`), credit reversal (`gEstornoCred`), per-item presumed credit (`gCredPresOper`, `gCredPresIBSZFM`).
 
 ### Single-phase taxation — `gIBSCBSMono`
 
@@ -117,7 +118,7 @@ from pynfe.utils.flags import IS_TIPOS_TRIBUTACAO
 | 06 | Deferral |
 | 90 | Other |
 
-> **IS is not serialized in the XML in 2026.** The SEFAZ schema (PL 010b) includes the `TIS` type with tags `CSTIS`, `cClassTribIS`, `vBCIS`, `pIS`, `vIS`, but serialization is disabled until 2027. The entity fields are ready and will be enabled when needed.
+> This two-digit table is stale: the official schema types `CSTIS` as three digits (`TCST`), and PyNFe emits `is_cst_selec` as given.
 
 ## How to use
 
@@ -164,12 +165,7 @@ nota_fiscal.adicionar_produto_servico(
     ibscbs_p_cbs=Decimal("0.9000"),             # CBS rate (4 decimals)
     ibscbs_v_cbs=Decimal("9.00"),               # CBS amount
 
-    # IS — stored on the entity but NOT serialized in the XML (2026)
-    # is_cst_selec="01",
-    # is_c_class_trib="010001",
-    # is_vbc=Decimal("1000.00"),
-    # is_aliquota=Decimal("1.0000"),
-    # is_valor=Decimal("10.00"),
+    ibscbs_grupo="gIBSCBS",                     # item group (flags.IBSCBS_GRUPO_*)
 )
 ```
 
@@ -214,6 +210,7 @@ nota_fiscal = NotaFiscal(
 | Field | Type | Description |
 |-------|------|-----------|
 | `ibscbs_cst` | `str` | 3-digit CST (e.g. "000", "222") |
+| `ibscbs_grupo` | `str` | Item group: `"gIBSCBS"` or `"gIBSCBSMono"`; any other value emits only CST + cClassTrib |
 | `ibscbs_c_class_trib` | `str` | 6-digit cClassTrib (tax classification) |
 | `ibscbs_vbc` | `Decimal` | Shared IBS + CBS tax base |
 | `ibscbs_p_ibs_uf` | `Decimal` | State IBS rate (4 decimal places) |
@@ -223,15 +220,21 @@ nota_fiscal = NotaFiscal(
 | `ibscbs_v_ibs` | `Decimal` | Total IBS amount (UF + Mun) |
 | `ibscbs_p_cbs` | `Decimal` | CBS rate (4 decimal places) |
 | `ibscbs_v_cbs` | `Decimal` | CBS amount |
+| `ibscbs_p_red_aliq_{ibs_uf,ibs_mun,cbs}` | `Decimal` | `gRed/pRedAliq`; `gRed` is emitted when non-zero |
+| `ibscbs_p_aliq_efet_{ibs_uf,ibs_mun,cbs}` | `Decimal` | `gRed/pAliqEfet` |
+| `ibscbs_p_dif_{ibs_uf,ibs_mun,cbs}` | `Decimal` | `gDif/pDif`; `gDif` is emitted when non-zero |
+| `ibscbs_v_dif_{ibs_uf,ibs_mun,cbs}` | `Decimal` | `gDif/vDif`, summed into the `IBSCBSTot` `vDif` totals |
 
-#### IS (Selective Tax) — stored, not serialized in 2026
+#### IS (Selective Tax)
 
 | Field | XML Tag | Description |
 |-------|---------|-----------|
-| `is_cst_selec` | `CSTIS` | 2-digit CSTIS (e.g. "01", "02") |
+| `is_cst_selec` | `CSTIS` | 3-digit CSTIS; `<IS>` is emitted only when set |
 | `is_c_class_trib` | `cClassTribIS` | 6-digit cClassTribIS |
-| `is_vbc` | `vBCIS` | IS tax base |
+| `is_vbc` | `vBCIS` | IS tax base; without it only CSTIS + cClassTribIS are emitted |
 | `is_aliquota` | `pIS` | IS rate (4 decimal places) |
+| `is_p_is_espec` | `pISEspec` | Ad rem rate, emitted when non-zero |
+| `is_u_trib` / `is_q_trib` | `uTrib` / `qTrib` | Ad rem unit and quantity, emitted when `is_u_trib` is set |
 | `is_valor` | `vIS` | IS amount |
 
 ### Invoice totals (accumulated automatically)
@@ -243,7 +246,8 @@ nota_fiscal = NotaFiscal(
 | `totais_ibs_mun` | `gIBS/gIBSMun/vIBSMun` | Sum of `ibscbs_v_ibs_mun` across all products |
 | `totais_ibs` | `gIBS/vIBS` | Sum of `ibscbs_v_ibs` across all products |
 | `totais_cbs` | `gCBS/vCBS` | Sum of `ibscbs_v_cbs` across all products |
-| `totais_is` | *(not emitted)* | Sum of `is_valor` — accumulated internally, not in the XML |
+| `totais_v_dif_{ibs_uf,ibs_mun,cbs}` | `gIBS/gIBSUF/vDif`, `gIBS/gIBSMun/vDif`, `gCBS/vDif` | Sum of the item `vDif` |
+| `totais_is` | `ISTot/vIS` | Sum of `is_valor`; `<ISTot>` and `<vNFTot>` are emitted when any item has `is_cst_selec` |
 
 Totals are accumulated automatically when calling `adicionar_produto_servico()`.
 
@@ -348,7 +352,7 @@ The totals live in a group **separate** from `<ICMSTot>`, as a sibling inside `<
 </total>
 ```
 
-> The `gIBS` and `gCBS` subgroups are optional (`minOccurs="0"`) — emitted only when there are amounts. The `vDif`, `vDevTrib`, `vCredPres` and `vCredPresCondSus` fields are mandatory inside each subgroup (emitted as "0.00" when unused).
+> The `gIBS` and `gCBS` subgroups are optional (`minOccurs="0"`) — emitted only when there are amounts. The `vDif`, `vDevTrib`, `vCredPres` and `vCredPresCondSus` fields are mandatory inside each subgroup `vDif` is the sum of the item `gDif/vDif`; `vDevTrib`, `vCredPres` and `vCredPresCondSus` are emitted as "0.00" because no item group feeds them yet.
 >
 > The `gMono` subgroup is optional, but mandatory whenever any NF-e item carries `<gIBSCBSMono>` (CST 620, etc.). When emitted, **all six children** are mandatory (`vIBSMono`, `vCBSMono`, `vIBSMonoReten`, `vCBSMonoReten`, `vIBSMonoRet`, `vCBSMonoRet`). Omitting `<gMono>` in an NF-e with single-phase items makes SEFAZ reject it with `cStat 1119 - "Total de IBS e CBS nao informado"`. The `Reten`/`Ret` totals are not accumulated at item level yet (PyNFe still only emits `<gMonoPadrao>`), so they will be "0.00" until `<gMonoReten>` / `<gMonoRet>` / `<gMonoDif>` are supported at item level.
 
@@ -368,11 +372,11 @@ The totals live in a group **separate** from `<ICMSTot>`, as a sibling inside `<
 
 ### Item group routing (official `SITR_IND_*` indicators)
 
-Source of truth: `IBSCBS_CST_GIBSCBS` and `IBSCBS_CST_GIBSCBS_MONO` in `pynfe/utils/flags.py`.
+The caller resolves the group from the official CST table and sets `ibscbs_grupo`; PyNFe never routes on the CST. Values: `IBSCBS_GRUPO_GIBSCBS` and `IBSCBS_GRUPO_GIBSCBS_MONO` in `pynfe/utils/flags.py`.
 
-- `<gIBSCBS>` (`vBC`, `gIBSUF`, `gIBSMun`, `vIBS`, `gCBS`): 000, 010, 011, 200, 220, 221, 222, 510, 515, 550, 830
+- `<gIBSCBS>` (`vBC`, `gIBSUF`, `gIBSMun`, `vIBS`, `gCBS`; each tribute as rate, `gDif`, `gRed`, amount): officially 000, 010, 011, 200, 220, 221, 222, 510, 515, 550, 830
 - `<gIBSCBSMono>`: 620
-- Any other CST (e.g. 400, 410, 800, 810, 811, 820): only `<CST>` and `<cClassTrib>`
+- Any other group (e.g. 400, 410, 800, 810, 811, 820): only `<CST>` and `<cClassTrib>`
 
 Only items that emit an item group contribute to `<IBSCBSTot>`, so the item sum always equals the total; values passed for a CST without a group are ignored.
 
@@ -382,23 +386,9 @@ Only items that emit an item group contribute to `<IBSCBSTot>`, so the item sum 
 - **`cMunFGIBS`**: Emitted in `<ide>` only when provided
 - **`<IBSCBSTot>`**: Tipo `TIBSCBSMonoTot`. Omitted if all totals are zero AND no item carries `<gIBSCBSMono>`. When emitted, `vBCIBSCBS` is mandatory as the first child; `gIBS`, `gCBS` and `gMono` are optional (but `gMono` is mandatory whenever there are single-phase items)
 - **`<IBSCBS>`**: Tipo `TTribNFe`. Omitted entirely if `ibscbs_cst` is not provided
-- **IS (`<IS>`)**: Tipo `TIS`. **Not emitted in the XML** — serialization disabled until 2027
-- **`<ISTot>`**: Tipo `TISTot`. **Not emitted** — will be a sibling of `<IBSCBSTot>` (before it in the schema)
+- **IS (`<IS>`)**: Tipo `TIS`, before `<IBSCBS>` inside `<imposto>`, only when `is_cst_selec` is set
+- **`<ISTot>`** (before `<IBSCBSTot>`) and **`<vNFTot>`** (after it, `vNF + vIS + vIBS + vCBS`): only when an item carries IS
 - **`vNF`**: does NOT include IBS, CBS or IS amounts (forbidden in 2025-2026)
-
-## IS (Selective Tax) — prepared for 2027
-
-IS is implemented in the entities but disabled in serialization:
-
-- **Entity** (`NotaFiscalProduto`): fields `is_cst_selec`, `is_c_class_trib`, `is_vbc`, `is_aliquota`, `is_valor` — can be filled in normally
-- **Totals** (`NotaFiscal`): `totais_is` is accumulated internally
-- **Serialization**: `_serializar_is()` exists and uses the correct schema tags (`CSTIS`, `cClassTribIS`, `vBCIS`, `pIS`, `vIS`) but is not called
-- **XML**: emits neither `<IS>` nor `<ISTot>`
-
-When IS serialization is enabled (planned for 2027):
-1. Uncomment the call in `_serializar_imposto_ibscbs()`
-2. Add `<ISTot>` serialization in `_serializar_nota_fiscal()` (sibling of `<IBSCBSTot>`, before it)
-3. Update the tests
 
 ## Technical reference
 

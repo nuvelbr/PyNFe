@@ -686,8 +686,8 @@ FORMAS_PAGAMENTO = (
     ("99", "Outro"),
 )
 
-# IBS/CBS CST -> item group routing, per the official SITR_IND_* indicators of the
-# Receita Federal cClassTrib table. Only items that emit an item group contribute
-# to IBSCBSTot, so the item sum always equals the total.
-IBSCBS_CST_GIBSCBS = ("000", "010", "011", "200", "220", "221", "222", "510", "515", "550", "830")
-IBSCBS_CST_GIBSCBS_MONO = ("620",)
+# IBS/CBS item group, set by the caller on ``ProdutoServico.ibscbs_grupo`` from the
+# official SITR_IND_* indicators of the Receita Federal CST table. Only items that emit
+# an item group contribute to IBSCBSTot, so the item sum always equals the total.
+IBSCBS_GRUPO_GIBSCBS = "gIBSCBS"
+IBSCBS_GRUPO_GIBSCBS_MONO = "gIBSCBSMono"

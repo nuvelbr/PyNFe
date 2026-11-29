@@ -48,9 +48,9 @@ Abstract base for all serializers. Stores `_fonte_dados`, `_ambiente` (1=prod, 2
 | `_serializar_imposto_pis()` | 1128-1200 | PIS tax |
 | `_serializar_imposto_cofins()` | 1202-1277 | COFINS tax |
 | `_serializar_imposto_importacao()` | 1279-1301 | Import tax (II) |
-| `_serializar_imposto_ibscbs()` | 1310-1328 | **Reforma Tributaria** — dispatches IBSCBS + IS serialization |
-| `_serializar_ibscbs()` | 1330-1369 | IBSCBS (IBS + CBS) — `<IBSCBS>` as direct child of `<imposto>` |
-| `_serializar_is()` | 1371-1386 | IS (Imposto Seletivo) — ready but not called until 2027 |
+| `_serializar_imposto_ibscbs()` | 1310-1328 | **Reforma Tributaria** — emits `<IS>` (when `is_cst_selec`) then `<IBSCBS>` |
+| `_serializar_ibscbs()` | 1330-1369 | IBSCBS (IBS + CBS) — `<IBSCBS>`, item group routed on `ibscbs_grupo`; `_serializar_tributo_ibscbs()` emits rate, gDif, gRed, amount |
+| `_serializar_is()` | 1371-1386 | IS (Imposto Seletivo) — CSTIS, cClassTribIS, vBCIS/pIS/pISEspec/uTrib/qTrib/vIS |
 | `_serializar_declaracao_importacao()` | 1388-1438 | Import declaration (DI) |
 
 ### ICMS Modalities Detail (within `_serializar_imposto_icms`)
@@ -93,7 +93,7 @@ Abstract base for all serializers. Stores `_fonte_dados`, `_ambiente` (1=prod, 2
 | Authorized XML | 1681-1682 | `<autXML>` |
 | Items | 1684-1691 | `<det>` with nItem |
 | Totals (ICMSTot) | 1693-1786 | `<total><ICMSTot>` all legacy tax totals |
-| **Totals (IBSCBSTot)** | 1788-1833 | `<total><IBSCBSTot>` Reforma Tributaria totals (vBCIBSCBS, gIBS, gCBS) |
+| **Totals (IBSCBSTot)** | 1788-1833 | `<total>` `<ISTot>`, `<IBSCBSTot>` (vBCIBSCBS, gIBS, gCBS with vDif, gMono) and `<vNFTot>` |
 | Transport | 1835-1878 | `<transp>` modFrete, carrier, vehicle, volumes |
 | Billing | ~1880-1900 | `<cobr>` fat, dup |
 | Payment | ~1902-1930 | `<pag>` detPag |

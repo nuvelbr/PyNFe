@@ -585,7 +585,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         )
 
     # ------------------------------------------------------------------
-    # Test 8: IS entity fields stored but NOT serialized to XML
+    # Test 8: no IS item emits neither <IS>, <ISTot> nor <vNFTot>
     # ------------------------------------------------------------------
     def test_sem_is_nao_emite_is_istot_nem_vnftot(self):
         nf = self._nota_fiscal(self._emitente(), self._cliente())
@@ -785,6 +785,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
 
         xml = self._serializar_e_assinar()
 
+        self._assert_xsd_oficial(xml)
         # Values live under <gIBSCBSMono>/<gMonoPadrao> per NT 2025.002-RTC
         self.assertEqual(
             xml.xpath("//ns:gMonoPadrao/ns:qBCMono", namespaces=self.ns)[0].text, "100.0000"

@@ -352,7 +352,7 @@ The totals live in a group **separate** from `<ICMSTot>`, as a sibling inside `<
 </total>
 ```
 
-> The `gIBS` and `gCBS` subgroups are optional (`minOccurs="0"`) — emitted only when there are amounts. The `vDif`, `vDevTrib`, `vCredPres` and `vCredPresCondSus` fields are mandatory inside each subgroup `vDif` is the sum of the item `gDif/vDif`; `vDevTrib`, `vCredPres` and `vCredPresCondSus` are emitted as "0.00" because no item group feeds them yet.
+> The `gIBS` and `gCBS` subgroups are optional (`minOccurs="0"`) — emitted only when there are amounts. The `vDif`, `vDevTrib`, `vCredPres` and `vCredPresCondSus` fields are mandatory inside each subgroup: `vDif` is the sum of the item `gDif/vDif`; `vDevTrib`, `vCredPres` and `vCredPresCondSus` are emitted as "0.00" because no item group feeds them yet.
 >
 > The `gMono` subgroup is optional, but mandatory whenever any NF-e item carries `<gIBSCBSMono>` (CST 620, etc.). When emitted, **all six children** are mandatory (`vIBSMono`, `vCBSMono`, `vIBSMonoReten`, `vCBSMonoReten`, `vIBSMonoRet`, `vCBSMonoRet`). Omitting `<gMono>` in an NF-e with single-phase items makes SEFAZ reject it with `cStat 1119 - "Total de IBS e CBS nao informado"`. The `Reten`/`Ret` totals are not accumulated at item level yet (PyNFe still only emits `<gMonoPadrao>`), so they will be "0.00" until `<gMonoReten>` / `<gMonoRet>` / `<gMonoDif>` are supported at item level.
 

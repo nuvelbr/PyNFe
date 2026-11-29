@@ -317,6 +317,11 @@ class NotaFiscal(Entidade):
     totais_v_dif_ibs_uf = Decimal()
     totais_v_dif_ibs_mun = Decimal()
     totais_v_dif_cbs = Decimal()
+    # IBSCBSTot follows the items, not their values: any item with <IBSCBS>
+    # requires the total (cStat 1119 otherwise), and any item with <gIBSCBS>
+    # requires gIBS/gCBS, even when every amount is zero (e.g. CST 222/550).
+    totais_ibscbs_item_count = int()
+    totais_gibscbs_item_count = int()
 
     # Reforma Tributaria - Totais Monofasia (Group W03 - IBSCBSTot/gMono)
     # Per NT 2025.002-RTC schema TIBSCBSMonoTot, when ANY item carries
@@ -502,7 +507,10 @@ class NotaFiscal(Entidade):
         self.totais_icms_v_icms_mono_ret += obj.icms_v_icms_mono_ret
 
         # Reforma Tributaria - IVA Dual (NT 2025.002-RTC)
+        if obj.ibscbs_cst:
+            self.totais_ibscbs_item_count += 1
         if obj.ibscbs_grupo == IBSCBS_GRUPO_GIBSCBS:
+            self.totais_gibscbs_item_count += 1
             self.totais_vbc_ibscbs += obj.ibscbs_vbc
             self.totais_ibs_uf += obj.ibscbs_v_ibs_uf
             self.totais_ibs_mun += obj.ibscbs_v_ibs_mun

@@ -1869,26 +1869,19 @@ class SerializacaoXML(Serializacao):
 
         # Reforma Tributaria - Totais IVA Dual (Group W03 - IBSCBSTot)
         # Type: TIBSCBSMonoTot (PL 010b DFeTiposBasicos_v1.00.xsd)
-        # ``has_mono`` is true when at least one item routed to <gIBSCBSMono>:
-        # SEFAZ rejects with cStat 1119 ("Total de IBS e CBS nao informado")
-        # when items emit monofasia but the IBSCBSTot/gMono total is missing.
-        # During Teste de Carga 2026, every ad rem is zero so the regular
-        # accumulators stay at 0; the count flag forces emission anyway.
+        # Emission follows the item counts, not the amounts: SEFAZ rejects with
+        # cStat 1119 ("Total de IBS e CBS nao informado") when an item carries
+        # <IBSCBS> and the total is missing, even when every amount is zero
+        # (Teste de Carga 2026, CST 222/550 with zeroed values).
         has_mono = nota_fiscal.totais_mono_item_count > 0
-        has_reforma = (
-            nota_fiscal.totais_vbc_ibscbs
-            or nota_fiscal.totais_ibs
-            or nota_fiscal.totais_cbs
-            or has_mono
-        )
-        if has_reforma:
+        has_gibscbs = nota_fiscal.totais_gibscbs_item_count > 0
+        if nota_fiscal.totais_ibscbs_item_count > 0:
             ibscbs_tot = etree.SubElement(total, "IBSCBSTot")
             etree.SubElement(ibscbs_tot, "vBCIBSCBS").text = "{:.2f}".format(
                 nota_fiscal.totais_vbc_ibscbs
             )
 
-            # gIBS (optional — emit if any IBS value exists)
-            if nota_fiscal.totais_ibs_uf or nota_fiscal.totais_ibs_mun or nota_fiscal.totais_ibs:
+            if has_gibscbs:
                 g_ibs = etree.SubElement(ibscbs_tot, "gIBS")
 
                 g_ibs_uf = etree.SubElement(g_ibs, "gIBSUF")
@@ -1909,8 +1902,7 @@ class SerializacaoXML(Serializacao):
                 etree.SubElement(g_ibs, "vCredPres").text = "0.00"
                 etree.SubElement(g_ibs, "vCredPresCondSus").text = "0.00"
 
-            # gCBS (optional — emit if any CBS value exists)
-            if nota_fiscal.totais_cbs:
+            if has_gibscbs:
                 g_cbs = etree.SubElement(ibscbs_tot, "gCBS")
                 etree.SubElement(g_cbs, "vDif").text = "0.00"
                 etree.SubElement(g_cbs, "vDevTrib").text = "0.00"

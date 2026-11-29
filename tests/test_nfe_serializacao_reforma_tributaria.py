@@ -1136,7 +1136,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         self.assertEqual(ibscbs_tot_children, ["vBCIBSCBS", "gIBS", "gCBS", "gMono"])
 
     # ------------------------------------------------------------------
-    # Test 10: cMunFGIBS NOT emitted when not set
+    # CST -> item group routing (official SITR_IND_* indicators)
     # ------------------------------------------------------------------
     def _adicionar_produto_ibscbs(self, nf, cst, codigo="001"):
         kwargs = self._base_product_kwargs()
@@ -1161,11 +1161,17 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
 
     def _total(self, xml, campo):
         valores = xml.xpath("//ns:total/ns:IBSCBSTot/" + campo, namespaces=self.ns)
-        return Decimal(valores[0].text) if valores else Decimal("0.00")
+        self.assertEqual(len(valores), 1, campo)
+        return Decimal(valores[0].text)
 
     def _assert_soma_itens_igual_total(self, xml):
+        self.assertEqual(len(xml.xpath("//ns:total/ns:IBSCBSTot", namespaces=self.ns)), 1)
+        self.assertEqual(self._soma_itens(xml, "ns:vBC"), self._total(xml, "ns:vBCIBSCBS"))
+        if not xml.xpath("//ns:IBSCBS/ns:gIBSCBS", namespaces=self.ns):
+            self.assertEqual(len(xml.xpath("//ns:IBSCBSTot/ns:gIBS", namespaces=self.ns)), 0)
+            self.assertEqual(len(xml.xpath("//ns:IBSCBSTot/ns:gCBS", namespaces=self.ns)), 0)
+            return
         pares = (
-            ("ns:vBC", "ns:vBCIBSCBS"),
             ("ns:gIBSUF/ns:vIBSUF", "ns:gIBS/ns:gIBSUF/ns:vIBSUF"),
             ("ns:gIBSMun/ns:vIBSMun", "ns:gIBS/ns:gIBSMun/ns:vIBSMun"),
             ("ns:vIBS", "ns:gIBS/ns:vIBS"),
@@ -1192,8 +1198,8 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
                     len(xml.xpath("//ns:IBSCBS/ns:gIBSCBSMono", namespaces=self.ns)), 0
                 )
                 self._assert_soma_itens_igual_total(xml)
-                if cst in sem_grupo:
-                    self.assertEqual(len(xml.xpath("//ns:IBSCBSTot", namespaces=self.ns)), 0)
+                esperado_vbc = Decimal("1000.00") if cst in com_grupo else Decimal("0.00")
+                self.assertEqual(self._total(xml, "ns:vBCIBSCBS"), esperado_vbc)
 
     def test_item_sem_grupo_nao_soma_no_total_misto(self):
         _fonte_dados.limpar_dados()
@@ -1210,6 +1216,26 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         self.assertEqual(self._total(xml, "ns:gCBS/ns:vCBS"), Decimal("9.00"))
         self._assert_soma_itens_igual_total(xml)
 
+    def test_grupo_item_zerado_emite_total_zerado(self):
+        """A gIBSCBS item with every amount at zero still needs IBSCBSTot/gIBS/gCBS."""
+        _fonte_dados.limpar_dados()
+        nf = self._nota_fiscal(self._emitente(), self._cliente())
+        kwargs = self._base_product_kwargs()
+        kwargs.update(ibscbs_cst="550", ibscbs_c_class_trib="550001")
+        nf.adicionar_produto_servico(**kwargs)
+        nf.adicionar_pagamento(t_pag="01", x_pag="Dinheiro", v_pag=1000.00, ind_pag=0)
+
+        xml = self._serializar_e_assinar()
+
+        self.assertEqual(len(xml.xpath("//ns:IBSCBS/ns:gIBSCBS", namespaces=self.ns)), 1)
+        self._assert_soma_itens_igual_total(xml)
+        self.assertEqual(self._total(xml, "ns:vBCIBSCBS"), Decimal("0.00"))
+        self.assertEqual(self._total(xml, "ns:gIBS/ns:vIBS"), Decimal("0.00"))
+        self.assertEqual(self._total(xml, "ns:gCBS/ns:vCBS"), Decimal("0.00"))
+
+    # ------------------------------------------------------------------
+    # Test 10: cMunFGIBS NOT emitted when not set
+    # ------------------------------------------------------------------
     def test_cmunfgibs_nao_emitido_quando_vazio(self):
         emitente = self._emitente()
         cliente = self._cliente()

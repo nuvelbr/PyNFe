@@ -348,7 +348,7 @@ The totals live in a group **separate** from `<ICMSTot>`, as a sibling inside `<
 </total>
 ```
 
-> The `gIBS` and `gCBS` subgroups are optional (`minOccurs="0"`) — emitted only when there are amounts. The `vDif`, `vDevTrib`, `vCredPres` and `vCredPresCondSus` fields are mandatory inside each subgroup (emitted as "0.00" when unused).
+> The `gIBS` and `gCBS` subgroups are optional (`minOccurs="0"`) — emitted whenever any item carries `<gIBSCBS>`, even when every amount is zero. The `vDif`, `vDevTrib`, `vCredPres` and `vCredPresCondSus` fields are mandatory inside each subgroup (emitted as "0.00" when unused).
 >
 > The `gMono` subgroup is optional, but mandatory whenever any NF-e item carries `<gIBSCBSMono>` (CST 620, etc.). When emitted, **all six children** are mandatory (`vIBSMono`, `vCBSMono`, `vIBSMonoReten`, `vCBSMonoReten`, `vIBSMonoRet`, `vCBSMonoRet`). Omitting `<gMono>` in an NF-e with single-phase items makes SEFAZ reject it with `cStat 1119 - "Total de IBS e CBS nao informado"`. The `Reten`/`Ret` totals are not accumulated at item level yet (PyNFe still only emits `<gMonoPadrao>`), so they will be "0.00" until `<gMonoReten>` / `<gMonoRet>` / `<gMonoDif>` are supported at item level.
 
@@ -380,7 +380,7 @@ Only items that emit an item group contribute to `<IBSCBSTot>`, so the item sum 
 
 - **`cClassTrib`**: Emitted when provided (mandatory field in practice)
 - **`cMunFGIBS`**: Emitted in `<ide>` only when provided
-- **`<IBSCBSTot>`**: Tipo `TIBSCBSMonoTot`. Omitted if all totals are zero AND no item carries `<gIBSCBSMono>`. When emitted, `vBCIBSCBS` is mandatory as the first child; `gIBS`, `gCBS` and `gMono` are optional (but `gMono` is mandatory whenever there are single-phase items)
+- **`<IBSCBSTot>`**: Tipo `TIBSCBSMonoTot`. Emitted whenever any item carries `<IBSCBS>` (even with zero amounts or no item group; omitting it raises `cStat 1119`), omitted otherwise. When emitted, `vBCIBSCBS` is mandatory as the first child; `gIBS`, `gCBS` and `gMono` are optional (but `gMono` is mandatory whenever there are single-phase items)
 - **`<IBSCBS>`**: Tipo `TTribNFe`. Omitted entirely if `ibscbs_cst` is not provided
 - **IS (`<IS>`)**: Tipo `TIS`. **Not emitted in the XML** — serialization disabled until 2027
 - **`<ISTot>`**: Tipo `TISTot`. **Not emitted** — will be a sibling of `<IBSCBSTot>` (before it in the schema)

@@ -528,7 +528,7 @@ class NotaFiscal(Entidade):
         # so the Reten/Ret accumulators stay at zero, but the schema requires
         # all six fields to be emitted whenever <gMono> is present, so they
         # are kept here to align with TIBSCBSMonoTot/gMono.
-        # ``totais_mono_item_count`` is incremented when CST routes to mono,
+        # ``totais_mono_item_count`` is incremented for every gIBSCBSMono item,
         # giving the serializer a stable signal to emit <gMono> even if every
         # value is zero (Teste de Carga 2026 scenario).
         if obj.ibscbs_grupo == IBSCBS_GRUPO_GIBSCBS_MONO:

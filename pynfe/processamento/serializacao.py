@@ -1935,7 +1935,6 @@ class SerializacaoXML(Serializacao):
                 etree.SubElement(g_ibs, "vCredPres").text = "0.00"
                 etree.SubElement(g_ibs, "vCredPresCondSus").text = "0.00"
 
-            if has_gibscbs:
                 g_cbs = etree.SubElement(ibscbs_tot, "gCBS")
                 etree.SubElement(g_cbs, "vDif").text = "{:.2f}".format(nota_fiscal.totais_v_dif_cbs)
                 etree.SubElement(g_cbs, "vDevTrib").text = "0.00"

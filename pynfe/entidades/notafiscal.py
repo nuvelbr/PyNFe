@@ -8,8 +8,8 @@ from pynfe import get_version
 from pynfe.utils import so_numeros
 from pynfe.utils.flags import (
     CODIGOS_ESTADOS,
-    IBSCBS_CST_GIBSCBS,
-    IBSCBS_CST_GIBSCBS_MONO,
+    IBSCBS_GRUPO_GIBSCBS,
+    IBSCBS_GRUPO_GIBSCBS_MONO,
     NF_STATUS,
 )
 
@@ -314,6 +314,9 @@ class NotaFiscal(Entidade):
     totais_ibs = Decimal()
     totais_cbs = Decimal()
     totais_is = Decimal()
+    totais_v_dif_ibs_uf = Decimal()
+    totais_v_dif_ibs_mun = Decimal()
+    totais_v_dif_cbs = Decimal()
     # IBSCBSTot follows the items, not their values: any item with <IBSCBS>
     # requires the total (cStat 1119 otherwise), and any item with <gIBSCBS>
     # requires gIBS/gCBS, even when every amount is zero (e.g. CST 222/550).
@@ -506,13 +509,16 @@ class NotaFiscal(Entidade):
         # Reforma Tributaria - IVA Dual (NT 2025.002-RTC)
         if obj.ibscbs_cst:
             self.totais_ibscbs_item_count += 1
-        if obj.ibscbs_cst in IBSCBS_CST_GIBSCBS:
+        if obj.ibscbs_grupo == IBSCBS_GRUPO_GIBSCBS:
             self.totais_gibscbs_item_count += 1
             self.totais_vbc_ibscbs += obj.ibscbs_vbc
             self.totais_ibs_uf += obj.ibscbs_v_ibs_uf
             self.totais_ibs_mun += obj.ibscbs_v_ibs_mun
             self.totais_ibs += obj.ibscbs_v_ibs
             self.totais_cbs += obj.ibscbs_v_cbs
+            self.totais_v_dif_ibs_uf += obj.ibscbs_v_dif_ibs_uf
+            self.totais_v_dif_ibs_mun += obj.ibscbs_v_dif_ibs_mun
+            self.totais_v_dif_cbs += obj.ibscbs_v_dif_cbs
         self.totais_is += obj.is_valor
 
         # Reforma Tributaria - Totais Monofasia (IBSCBSTot/gMono per NT 2025.002-RTC)
@@ -522,10 +528,10 @@ class NotaFiscal(Entidade):
         # so the Reten/Ret accumulators stay at zero, but the schema requires
         # all six fields to be emitted whenever <gMono> is present, so they
         # are kept here to align with TIBSCBSMonoTot/gMono.
-        # ``totais_mono_item_count`` is incremented when CST routes to mono,
+        # ``totais_mono_item_count`` is incremented for every gIBSCBSMono item,
         # giving the serializer a stable signal to emit <gMono> even if every
         # value is zero (Teste de Carga 2026 scenario).
-        if obj.ibscbs_cst in IBSCBS_CST_GIBSCBS_MONO:
+        if obj.ibscbs_grupo == IBSCBS_GRUPO_GIBSCBS_MONO:
             self.totais_v_ibs_mono += obj.ibscbs_v_tot_ibs_mono_item
             self.totais_v_cbs_mono += obj.ibscbs_v_tot_cbs_mono_item
             self.totais_mono_item_count += 1
@@ -1075,6 +1081,7 @@ class NotaFiscalProduto(Entidade):
 
     # IBSCBS group (Group UB)
     ibscbs_cst = str()  # CST 3-digit (e.g. "000", "222")
+    ibscbs_grupo = str()  # item group: flags.IBSCBS_GRUPO_*; any other value emits no group
     ibscbs_c_class_trib = str()  # cClassTrib 6-digit classification code
     ibscbs_vbc = Decimal()  # vBC - shared base de calculo for IBS + CBS
 
@@ -1092,6 +1099,22 @@ class NotaFiscalProduto(Entidade):
     # gCBS - CBS federal
     ibscbs_p_cbs = Decimal()  # pCBS
     ibscbs_v_cbs = Decimal()  # vCBS
+
+    # gRed - emitted per tribute when its pRedAliq is non-zero
+    ibscbs_p_red_aliq_ibs_uf = Decimal()
+    ibscbs_p_aliq_efet_ibs_uf = Decimal()
+    ibscbs_p_red_aliq_ibs_mun = Decimal()
+    ibscbs_p_aliq_efet_ibs_mun = Decimal()
+    ibscbs_p_red_aliq_cbs = Decimal()
+    ibscbs_p_aliq_efet_cbs = Decimal()
+
+    # gDif - emitted per tribute when its pDif is non-zero
+    ibscbs_p_dif_ibs_uf = Decimal()
+    ibscbs_v_dif_ibs_uf = Decimal()
+    ibscbs_p_dif_ibs_mun = Decimal()
+    ibscbs_v_dif_ibs_mun = Decimal()
+    ibscbs_p_dif_cbs = Decimal()
+    ibscbs_v_dif_cbs = Decimal()
 
     # gIBSCBSMono - Tributacao monofasica (CST 620)
     # Emitted as <gIBSCBSMono> instead of <gIBSCBS> for CST 620 items.
@@ -1111,10 +1134,13 @@ class NotaFiscalProduto(Entidade):
     ibscbs_v_tot_cbs_mono_item = Decimal()  # vTotCBSMonoItem
 
     # IS (Imposto Seletivo) - Group UB-IS
-    is_cst_selec = str()  # CSTSelec (2-digit)
+    is_cst_selec = str()  # CSTIS 3-digit; <IS> is emitted only when set
     is_c_class_trib = str()  # cClassTribIS 6-digit
-    is_vbc = Decimal()  # vBC
+    is_vbc = Decimal()  # vBCIS
     is_aliquota = Decimal()  # pIS
+    is_p_is_espec = Decimal()  # pISEspec, emitted when non-zero
+    is_u_trib = str()  # uTrib, emitted with qTrib when set
+    is_q_trib = Decimal()  # qTrib
     is_valor = Decimal()  # vIS
 
     # - Informacoes Adicionais

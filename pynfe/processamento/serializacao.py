@@ -18,8 +18,8 @@ from pynfe.utils import (
 )
 from pynfe.utils.flags import (
     CODIGOS_ESTADOS,
-    IBSCBS_CST_GIBSCBS,
-    IBSCBS_CST_GIBSCBS_MONO,
+    IBSCBS_GRUPO_GIBSCBS,
+    IBSCBS_GRUPO_GIBSCBS_MONO,
     NAMESPACE_MDFE,
     NAMESPACE_NFE,
     NAMESPACE_SIG,
@@ -1321,72 +1321,94 @@ class SerializacaoXML(Serializacao):
     def _serializar_imposto_ibscbs(
         self, produto_servico, modelo, tag_raiz="imposto", retorna_string=True
     ):
-        """Serializa grupo IBSCBS (Group UB) como filho direto de <imposto>.
+        """Serializa <IS> e <IBSCBS> (Group UB), filhos diretos de <imposto>, nessa ordem."""
+        if produto_servico.is_cst_selec:
+            self._serializar_is(produto_servico, tag_raiz)
 
-        Nota: <IS> (Imposto Seletivo) so entra no schema a partir de 2027.
-        O metodo _serializar_is() esta pronto mas nao e chamado ate que o
-        schema PL 010b inclua o elemento IS dentro de <imposto>.
-        """
-        has_ibscbs = produto_servico.ibscbs_cst
-
-        if not has_ibscbs:
-            return
-
-        self._serializar_ibscbs(produto_servico, tag_raiz)
-
-        # IS: descomentar quando schema suportar (previsto para 2027)
-        # if produto_servico.is_cst_selec:
-        #     self._serializar_is(produto_servico, tag_raiz)
+        if produto_servico.ibscbs_cst:
+            self._serializar_ibscbs(produto_servico, tag_raiz)
 
     def _serializar_ibscbs(self, produto_servico, tag_raiz):
-        """Serializa <IBSCBS>.
-
-        Para CSTs monofasicas (ex: 620) emite <gIBSCBSMono> com qBCMono, adRemIBS,
-        vIBSMono, adRemCBS, vCBSMono. Para demais CSTs tributados emite <gIBSCBS>
-        com vBC + gIBSUF + gIBSMun + gCBS.
-        """
+        """Serializa <IBSCBS>; o grupo do item vem de ``ibscbs_grupo``, nunca do CST."""
         ibscbs = etree.SubElement(tag_raiz, "IBSCBS")
         etree.SubElement(ibscbs, "CST").text = produto_servico.ibscbs_cst
 
         if produto_servico.ibscbs_c_class_trib:
             etree.SubElement(ibscbs, "cClassTrib").text = produto_servico.ibscbs_c_class_trib
 
-        if produto_servico.ibscbs_cst in IBSCBS_CST_GIBSCBS_MONO:
+        if produto_servico.ibscbs_grupo == IBSCBS_GRUPO_GIBSCBS_MONO:
             self._serializar_gibscbs_mono(produto_servico, ibscbs)
-        elif produto_servico.ibscbs_cst in IBSCBS_CST_GIBSCBS:
+        elif produto_servico.ibscbs_grupo == IBSCBS_GRUPO_GIBSCBS:
             self._serializar_gibscbs(produto_servico, ibscbs)
 
     def _serializar_gibscbs(self, produto_servico, ibscbs):
-        """Serializa <gIBSCBS> padrao com vBC, gIBSUF, gIBSMun, vIBS e gCBS."""
+        """Serializa <gIBSCBS> (TCIBS): vBC, gIBSUF, gIBSMun, vIBS e gCBS."""
         gibscbs = etree.SubElement(ibscbs, "gIBSCBS")
 
         etree.SubElement(gibscbs, "vBC").text = "{:.2f}".format(produto_servico.ibscbs_vbc or 0)
-
-        # gIBSUF
-        gibsuf = etree.SubElement(gibscbs, "gIBSUF")
-        etree.SubElement(gibsuf, "pIBSUF").text = "{:.4f}".format(
-            produto_servico.ibscbs_p_ibs_uf or 0
+        self._serializar_tributo_ibscbs(
+            gibscbs,
+            "gIBSUF",
+            "pIBSUF",
+            produto_servico.ibscbs_p_ibs_uf,
+            produto_servico.ibscbs_p_dif_ibs_uf,
+            produto_servico.ibscbs_v_dif_ibs_uf,
+            produto_servico.ibscbs_p_red_aliq_ibs_uf,
+            produto_servico.ibscbs_p_aliq_efet_ibs_uf,
+            "vIBSUF",
+            produto_servico.ibscbs_v_ibs_uf,
         )
-        etree.SubElement(gibsuf, "vIBSUF").text = "{:.2f}".format(
-            produto_servico.ibscbs_v_ibs_uf or 0
+        self._serializar_tributo_ibscbs(
+            gibscbs,
+            "gIBSMun",
+            "pIBSMun",
+            produto_servico.ibscbs_p_ibs_mun,
+            produto_servico.ibscbs_p_dif_ibs_mun,
+            produto_servico.ibscbs_v_dif_ibs_mun,
+            produto_servico.ibscbs_p_red_aliq_ibs_mun,
+            produto_servico.ibscbs_p_aliq_efet_ibs_mun,
+            "vIBSMun",
+            produto_servico.ibscbs_v_ibs_mun,
         )
-
-        # gIBSMun
-        gibsmun = etree.SubElement(gibscbs, "gIBSMun")
-        etree.SubElement(gibsmun, "pIBSMun").text = "{:.4f}".format(
-            produto_servico.ibscbs_p_ibs_mun or 0
-        )
-        etree.SubElement(gibsmun, "vIBSMun").text = "{:.2f}".format(
-            produto_servico.ibscbs_v_ibs_mun or 0
-        )
-
-        # vIBS total
         etree.SubElement(gibscbs, "vIBS").text = "{:.2f}".format(produto_servico.ibscbs_v_ibs or 0)
+        self._serializar_tributo_ibscbs(
+            gibscbs,
+            "gCBS",
+            "pCBS",
+            produto_servico.ibscbs_p_cbs,
+            produto_servico.ibscbs_p_dif_cbs,
+            produto_servico.ibscbs_v_dif_cbs,
+            produto_servico.ibscbs_p_red_aliq_cbs,
+            produto_servico.ibscbs_p_aliq_efet_cbs,
+            "vCBS",
+            produto_servico.ibscbs_v_cbs,
+        )
 
-        # gCBS
-        gcbs = etree.SubElement(gibscbs, "gCBS")
-        etree.SubElement(gcbs, "pCBS").text = "{:.4f}".format(produto_servico.ibscbs_p_cbs or 0)
-        etree.SubElement(gcbs, "vCBS").text = "{:.2f}".format(produto_servico.ibscbs_v_cbs or 0)
+    @staticmethod
+    def _serializar_tributo_ibscbs(
+        gibscbs,
+        tag,
+        tag_aliquota,
+        aliquota,
+        p_dif,
+        v_dif,
+        p_red_aliq,
+        p_aliq_efet,
+        tag_valor,
+        valor,
+    ):
+        """Serializa gIBSUF/gIBSMun/gCBS na ordem do XSD: aliquota, gDif, gRed, valor."""
+        grupo = etree.SubElement(gibscbs, tag)
+        etree.SubElement(grupo, tag_aliquota).text = "{:.4f}".format(aliquota or 0)
+        if p_dif:
+            g_dif = etree.SubElement(grupo, "gDif")
+            etree.SubElement(g_dif, "pDif").text = "{:.4f}".format(p_dif)
+            etree.SubElement(g_dif, "vDif").text = "{:.2f}".format(v_dif or 0)
+        if p_red_aliq:
+            g_red = etree.SubElement(grupo, "gRed")
+            etree.SubElement(g_red, "pRedAliq").text = "{:.4f}".format(p_red_aliq)
+            etree.SubElement(g_red, "pAliqEfet").text = "{:.4f}".format(p_aliq_efet or 0)
+        etree.SubElement(grupo, tag_valor).text = "{:.2f}".format(valor or 0)
 
     def _serializar_gibscbs_mono(self, produto_servico, ibscbs):
         """Serializa <gIBSCBSMono> para CSTs monofasicas (620).
@@ -1451,21 +1473,23 @@ class SerializacaoXML(Serializacao):
         )
 
     def _serializar_is(self, produto_servico, tag_raiz):
-        """Serializa <IS> (Imposto Seletivo) como filho direto de <imposto>.
-
-        Type: TIS (PL 010b DFeTiposBasicos_v1.00.xsd)
-        Schema field names: CSTIS, cClassTribIS, vBCIS, pIS, vIS
-        """
+        """Serializa <IS> (TIS): CSTIS, cClassTribIS e, quando ha base, os valores."""
         is_tag = etree.SubElement(tag_raiz, "IS")
         etree.SubElement(is_tag, "CSTIS").text = produto_servico.is_cst_selec
+        etree.SubElement(is_tag, "cClassTribIS").text = produto_servico.is_c_class_trib
 
-        if produto_servico.is_c_class_trib:
-            etree.SubElement(is_tag, "cClassTribIS").text = produto_servico.is_c_class_trib
-
-        if produto_servico.is_cst_selec in ("01", "02"):
-            etree.SubElement(is_tag, "vBCIS").text = "{:.2f}".format(produto_servico.is_vbc or 0)
-            etree.SubElement(is_tag, "pIS").text = "{:.4f}".format(produto_servico.is_aliquota or 0)
-            etree.SubElement(is_tag, "vIS").text = "{:.2f}".format(produto_servico.is_valor or 0)
+        if not produto_servico.is_vbc:
+            return
+        etree.SubElement(is_tag, "vBCIS").text = "{:.2f}".format(produto_servico.is_vbc)
+        etree.SubElement(is_tag, "pIS").text = "{:.4f}".format(produto_servico.is_aliquota or 0)
+        if produto_servico.is_p_is_espec:
+            etree.SubElement(is_tag, "pISEspec").text = "{:.4f}".format(
+                produto_servico.is_p_is_espec
+            )
+        if produto_servico.is_u_trib:
+            etree.SubElement(is_tag, "uTrib").text = produto_servico.is_u_trib
+            etree.SubElement(is_tag, "qTrib").text = "{:.4f}".format(produto_servico.is_q_trib)
+        etree.SubElement(is_tag, "vIS").text = "{:.2f}".format(produto_servico.is_valor or 0)
 
     def _serializar_declaracao_importacao(
         self, produto_servico, tag_raiz="prod", retorna_string=True
@@ -1867,6 +1891,11 @@ class SerializacaoXML(Serializacao):
                 nota_fiscal.totais_tributos_aproximado
             )
 
+        has_is = any(p.is_cst_selec for p in nota_fiscal.produtos_e_servicos)
+        if has_is:
+            is_tot = etree.SubElement(total, "ISTot")
+            etree.SubElement(is_tot, "vIS").text = "{:.2f}".format(nota_fiscal.totais_is)
+
         # Reforma Tributaria - Totais IVA Dual (Group W03 - IBSCBSTot)
         # Type: TIBSCBSMonoTot (PL 010b DFeTiposBasicos_v1.00.xsd)
         # Emission follows the item counts, not the amounts: SEFAZ rejects with
@@ -1885,14 +1914,18 @@ class SerializacaoXML(Serializacao):
                 g_ibs = etree.SubElement(ibscbs_tot, "gIBS")
 
                 g_ibs_uf = etree.SubElement(g_ibs, "gIBSUF")
-                etree.SubElement(g_ibs_uf, "vDif").text = "0.00"
+                etree.SubElement(g_ibs_uf, "vDif").text = "{:.2f}".format(
+                    nota_fiscal.totais_v_dif_ibs_uf
+                )
                 etree.SubElement(g_ibs_uf, "vDevTrib").text = "0.00"
                 etree.SubElement(g_ibs_uf, "vIBSUF").text = "{:.2f}".format(
                     nota_fiscal.totais_ibs_uf
                 )
 
                 g_ibs_mun = etree.SubElement(g_ibs, "gIBSMun")
-                etree.SubElement(g_ibs_mun, "vDif").text = "0.00"
+                etree.SubElement(g_ibs_mun, "vDif").text = "{:.2f}".format(
+                    nota_fiscal.totais_v_dif_ibs_mun
+                )
                 etree.SubElement(g_ibs_mun, "vDevTrib").text = "0.00"
                 etree.SubElement(g_ibs_mun, "vIBSMun").text = "{:.2f}".format(
                     nota_fiscal.totais_ibs_mun
@@ -1902,9 +1935,8 @@ class SerializacaoXML(Serializacao):
                 etree.SubElement(g_ibs, "vCredPres").text = "0.00"
                 etree.SubElement(g_ibs, "vCredPresCondSus").text = "0.00"
 
-            if has_gibscbs:
                 g_cbs = etree.SubElement(ibscbs_tot, "gCBS")
-                etree.SubElement(g_cbs, "vDif").text = "0.00"
+                etree.SubElement(g_cbs, "vDif").text = "{:.2f}".format(nota_fiscal.totais_v_dif_cbs)
                 etree.SubElement(g_cbs, "vDevTrib").text = "0.00"
                 etree.SubElement(g_cbs, "vCBS").text = "{:.2f}".format(nota_fiscal.totais_cbs)
                 etree.SubElement(g_cbs, "vCredPres").text = "0.00"
@@ -1940,6 +1972,14 @@ class SerializacaoXML(Serializacao):
                 )
 
             # gEstornoCred: not implemented yet (estorno de credito totals)
+
+        if has_is:
+            etree.SubElement(total, "vNFTot").text = "{:.2f}".format(
+                nota_fiscal.totais_icms_total_nota
+                + nota_fiscal.totais_is
+                + nota_fiscal.totais_ibs
+                + nota_fiscal.totais_cbs
+            )
 
         # Transporte
         transp = etree.SubElement(raiz, "transp")

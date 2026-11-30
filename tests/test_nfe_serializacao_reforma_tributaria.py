@@ -1,15 +1,13 @@
 #!/usr/bin/env python
 # *-* encoding: utf8 *-*
 
-"""Tests for Reforma Tributaria IBS/CBS serialization (NT 2025.002-RTC).
-
-Note: IS (Imposto Seletivo) is not yet in the SEFAZ schema (starts 2027).
-IS entity fields are preserved for future use but not serialized to XML.
-"""
+"""Tests for Reforma Tributaria IBS/CBS/IS serialization (NT 2025.002-RTC)."""
 
 import datetime
 import unittest
 from decimal import Decimal
+
+from lxml import etree
 
 from pynfe.entidades.cliente import Cliente
 from pynfe.entidades.emitente import Emitente
@@ -18,6 +16,10 @@ from pynfe.entidades.fonte_dados import _fonte_dados
 from pynfe.processamento.assinatura import AssinaturaA1
 from pynfe.processamento.serializacao import SerializacaoXML
 from pynfe.utils.flags import CODIGO_BRASIL, NAMESPACE_NFE
+
+
+# Official RTC XSDs (calculadora-rtc-regime-regular, src/main/resources/xml/nfe/originais).
+XSD_NFE_RTC = "./tests/fixtures/xsd_rtc/nfe/nfe_v4.00.xsd"
 
 
 class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
@@ -139,6 +141,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         kwargs = self._base_product_kwargs()
         kwargs.update(
             ibscbs_cst="000",
+            ibscbs_grupo="gIBSCBS",
             ibscbs_c_class_trib="000001",
             ibscbs_vbc=Decimal("1000.00"),
             ibscbs_p_ibs_uf=Decimal("0.1000"),
@@ -226,6 +229,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
             quantidade_tributavel=Decimal("1"),
             valor_unitario_tributavel=Decimal("50.00"),
             ibscbs_cst="222",
+            ibscbs_grupo="gIBSCBS",
             ibscbs_c_class_trib="000002",
         )
         nf.adicionar_produto_servico(**kwargs)
@@ -322,6 +326,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
             codigo="004",
             descricao="Produto 1 reforma",
             ibscbs_cst="000",
+            ibscbs_grupo="gIBSCBS",
             ibscbs_c_class_trib="000001",
             ibscbs_vbc=Decimal("1000.00"),
             ibscbs_p_ibs_uf=Decimal("0.1000"),
@@ -345,6 +350,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
             quantidade_tributavel=Decimal("5"),
             valor_unitario_tributavel=Decimal("100.00"),
             ibscbs_cst="000",
+            ibscbs_grupo="gIBSCBS",
             ibscbs_c_class_trib="000001",
             ibscbs_vbc=Decimal("500.00"),
             ibscbs_p_ibs_uf=Decimal("0.1000"),
@@ -429,6 +435,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
             valor_tributos_aprox="0",
             # Reform IBSCBS (coexisting during transition)
             ibscbs_cst="010",
+            ibscbs_grupo="gIBSCBS",
             ibscbs_c_class_trib="000003",
             ibscbs_vbc=Decimal("200.00"),
             ibscbs_p_ibs_uf=Decimal("4.4250"),
@@ -484,6 +491,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         kwargs = self._base_product_kwargs()
         kwargs.update(
             ibscbs_cst="000",
+            ibscbs_grupo="gIBSCBS",
             ibscbs_c_class_trib="000001",
             ibscbs_vbc=Decimal("1000.00"),
             ibscbs_p_ibs_uf=Decimal("0.1000"),
@@ -520,6 +528,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         kwargs = self._base_product_kwargs()
         kwargs.update(
             ibscbs_cst="000",
+            ibscbs_grupo="gIBSCBS",
             ibscbs_c_class_trib="000001",
             ibscbs_vbc=Decimal("1000.00"),
             ibscbs_p_ibs_uf=Decimal("5.0000"),
@@ -576,57 +585,18 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         )
 
     # ------------------------------------------------------------------
-    # Test 8: IS entity fields stored but NOT serialized to XML
+    # Test 8: no IS item emits neither <IS>, <ISTot> nor <vNFTot>
     # ------------------------------------------------------------------
-    def test_is_entity_stored_but_not_in_xml(self):
-        """IS (Imposto Seletivo) starts in 2027. Entity fields are stored
-        but _serializar_is is not called until schema supports it."""
-        emitente = self._emitente()
-        cliente = self._cliente()
-        nf = self._nota_fiscal(emitente, cliente)
-
-        kwargs = self._base_product_kwargs()
-        kwargs.update(
-            ibscbs_cst="000",
-            ibscbs_c_class_trib="000001",
-            ibscbs_vbc=Decimal("1000.00"),
-            ibscbs_p_ibs_uf=Decimal("0.1000"),
-            ibscbs_v_ibs_uf=Decimal("1.00"),
-            ibscbs_p_ibs_mun=Decimal("0.0000"),
-            ibscbs_v_ibs_mun=Decimal("0.00"),
-            ibscbs_v_ibs=Decimal("1.00"),
-            ibscbs_p_cbs=Decimal("0.9000"),
-            ibscbs_v_cbs=Decimal("9.00"),
-            # IS fields stored in entity
-            is_cst_selec="01",
-            is_c_class_trib="010001",
-            is_vbc=Decimal("1000.00"),
-            is_aliquota=Decimal("1.0000"),
-            is_valor=Decimal("10.00"),
-        )
-        nf.adicionar_produto_servico(**kwargs)
+    def test_sem_is_nao_emite_is_istot_nem_vnftot(self):
+        nf = self._nota_fiscal(self._emitente(), self._cliente())
+        self._adicionar_produto_ibscbs(nf, "000", "gIBSCBS")
         nf.adicionar_pagamento(t_pag="01", x_pag="Dinheiro", v_pag=1000.00, ind_pag=0)
-
-        # Verify entity fields are stored
-        produto = nf.produtos_e_servicos[0]
-        self.assertEqual(produto.is_cst_selec, "01")
-        self.assertEqual(produto.is_c_class_trib, "010001")
-        self.assertEqual(produto.is_vbc, Decimal("1000.00"))
-        self.assertEqual(produto.is_aliquota, Decimal("1.0000"))
-        self.assertEqual(produto.is_valor, Decimal("10.00"))
-
-        # IS totals accumulated internally
-        self.assertEqual(nf.totais_is, Decimal("10.00"))
 
         xml = self._serializar_e_assinar()
 
-        # But IS is NOT in the XML output
-        is_tag = xml.xpath("//ns:det/ns:imposto/ns:IS", namespaces=self.ns)
-        self.assertEqual(len(is_tag), 0)
-
-        # ISTot not emitted (IS not in schema yet)
-        is_tot = xml.xpath("//ns:total/ns:ISTot", namespaces=self.ns)
-        self.assertEqual(len(is_tot), 0)
+        self.assertEqual(len(xml.xpath("//ns:det/ns:imposto/ns:IS", namespaces=self.ns)), 0)
+        self.assertEqual(len(xml.xpath("//ns:total/ns:ISTot", namespaces=self.ns)), 0)
+        self.assertEqual(len(xml.xpath("//ns:total/ns:vNFTot", namespaces=self.ns)), 0)
 
     # ------------------------------------------------------------------
     # Test 9: cMunFGIBS emitted in <ide> header
@@ -640,6 +610,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         kwargs = self._base_product_kwargs()
         kwargs.update(
             ibscbs_cst="000",
+            ibscbs_grupo="gIBSCBS",
             ibscbs_c_class_trib="000001",
             ibscbs_vbc=Decimal("1000.00"),
             ibscbs_p_ibs_uf=Decimal("0.1000"),
@@ -692,6 +663,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
             quantidade_tributavel=Decimal("18"),
             valor_unitario_tributavel=Decimal("74.04"),
             ibscbs_cst="620",
+            ibscbs_grupo="gIBSCBSMono",
             ibscbs_c_class_trib="620006",
             # Monophasic fields
             ibscbs_q_bc_mono=Decimal("18.0000"),
@@ -797,6 +769,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
             codigo="011",
             descricao="Combustivel monofasico com ad rem",
             ibscbs_cst="620",
+            ibscbs_grupo="gIBSCBSMono",
             ibscbs_c_class_trib="620001",
             ibscbs_q_bc_mono=Decimal("100.0000"),
             ibscbs_ad_rem_ibs=Decimal("0.1500"),
@@ -812,6 +785,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
 
         xml = self._serializar_e_assinar()
 
+        self._assert_xsd_oficial(xml)
         # Values live under <gIBSCBSMono>/<gMonoPadrao> per NT 2025.002-RTC
         self.assertEqual(
             xml.xpath("//ns:gMonoPadrao/ns:qBCMono", namespaces=self.ns)[0].text, "100.0000"
@@ -853,6 +827,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
             codigo="012",
             descricao="Combustivel monofasico sem totais explicitos",
             ibscbs_cst="620",
+            ibscbs_grupo="gIBSCBSMono",
             ibscbs_c_class_trib="620006",
             ibscbs_q_bc_mono=Decimal("18.0000"),
             ibscbs_ad_rem_ibs=Decimal("0.0000"),
@@ -885,6 +860,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         kwargs = self._base_product_kwargs()
         kwargs.update(
             ibscbs_cst="000",
+            ibscbs_grupo="gIBSCBS",
             ibscbs_c_class_trib="000001",
             ibscbs_vbc=Decimal("1000.00"),
             ibscbs_p_ibs_uf=Decimal("0.1000"),
@@ -941,6 +917,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
             quantidade_tributavel=Decimal("18"),
             valor_unitario_tributavel=Decimal("74.04"),
             ibscbs_cst="620",
+            ibscbs_grupo="gIBSCBSMono",
             ibscbs_c_class_trib="620006",
             ibscbs_q_bc_mono=Decimal("18.0000"),
             ibscbs_ad_rem_ibs=Decimal("0.0000"),
@@ -1012,6 +989,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
             codigo="021",
             descricao="Combustivel mono A",
             ibscbs_cst="620",
+            ibscbs_grupo="gIBSCBSMono",
             ibscbs_c_class_trib="620001",
             ibscbs_q_bc_mono=Decimal("100.0000"),
             ibscbs_ad_rem_ibs=Decimal("0.1500"),
@@ -1026,6 +1004,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
             codigo="022",
             descricao="Combustivel mono B",
             ibscbs_cst="620",
+            ibscbs_grupo="gIBSCBSMono",
             ibscbs_c_class_trib="620002",
             ibscbs_q_bc_mono=Decimal("50.0000"),
             ibscbs_ad_rem_ibs=Decimal("0.2000"),
@@ -1055,6 +1034,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         kwargs = self._base_product_kwargs()
         kwargs.update(
             ibscbs_cst="000",
+            ibscbs_grupo="gIBSCBS",
             ibscbs_c_class_trib="000001",
             ibscbs_vbc=Decimal("1000.00"),
             ibscbs_p_ibs_uf=Decimal("0.1000"),
@@ -1088,6 +1068,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
             codigo="030",
             descricao="Item padrao",
             ibscbs_cst="000",
+            ibscbs_grupo="gIBSCBS",
             ibscbs_c_class_trib="000001",
             ibscbs_vbc=Decimal("1000.00"),
             ibscbs_p_ibs_uf=Decimal("0.1000"),
@@ -1103,6 +1084,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
             codigo="031",
             descricao="Item monofasico",
             ibscbs_cst="620",
+            ibscbs_grupo="gIBSCBSMono",
             ibscbs_c_class_trib="620001",
             ibscbs_q_bc_mono=Decimal("10.0000"),
             ibscbs_ad_rem_ibs=Decimal("0.5000"),
@@ -1138,11 +1120,12 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
     # ------------------------------------------------------------------
     # CST -> item group routing (official SITR_IND_* indicators)
     # ------------------------------------------------------------------
-    def _adicionar_produto_ibscbs(self, nf, cst, codigo="001"):
+    def _adicionar_produto_ibscbs(self, nf, cst, grupo, codigo="001"):
         kwargs = self._base_product_kwargs()
         kwargs.update(
             codigo=codigo,
             ibscbs_cst=cst,
+            ibscbs_grupo=grupo,
             ibscbs_c_class_trib=cst + "001",
             ibscbs_vbc=Decimal("1000.00"),
             ibscbs_p_ibs_uf=Decimal("0.1000"),
@@ -1180,33 +1163,39 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         for item, total in pares:
             self.assertEqual(self._soma_itens(xml, item), self._total(xml, total), item)
 
-    def test_grupo_item_por_cst_soma_itens_igual_total(self):
-        com_grupo = ("000", "010", "011", "200", "220", "221", "222", "510", "515", "550", "830")
-        sem_grupo = ("400", "410", "800", "810", "811", "820")
-        for cst in com_grupo + sem_grupo:
-            with self.subTest(cst=cst):
+    def test_grupo_item_vem_de_ibscbs_grupo_nao_do_cst(self):
+        casos = (
+            ("000", "gIBSCBS", 1),
+            ("515", "gIBSCBS", 1),
+            ("000", "nenhum", 0),
+            ("410", "nenhum", 0),
+            ("800", "gTransfCred", 0),
+            ("811", "gAjusteCompet", 0),
+        )
+        for cst, grupo, esperado in casos:
+            with self.subTest(cst=cst, grupo=grupo):
                 _fonte_dados.limpar_dados()
                 nf = self._nota_fiscal(self._emitente(), self._cliente())
-                self._adicionar_produto_ibscbs(nf, cst)
+                self._adicionar_produto_ibscbs(nf, cst, grupo)
                 nf.adicionar_pagamento(t_pag="01", x_pag="Dinheiro", v_pag=1000.00, ind_pag=0)
 
                 xml = self._serializar_e_assinar()
 
                 gibscbs = xml.xpath("//ns:IBSCBS/ns:gIBSCBS", namespaces=self.ns)
-                self.assertEqual(len(gibscbs), 1 if cst in com_grupo else 0)
+                self.assertEqual(len(gibscbs), esperado)
                 self.assertEqual(
                     len(xml.xpath("//ns:IBSCBS/ns:gIBSCBSMono", namespaces=self.ns)), 0
                 )
                 self._assert_soma_itens_igual_total(xml)
-                esperado_vbc = Decimal("1000.00") if cst in com_grupo else Decimal("0.00")
+                esperado_vbc = Decimal("1000.00") if esperado else Decimal("0.00")
                 self.assertEqual(self._total(xml, "ns:vBCIBSCBS"), esperado_vbc)
 
     def test_item_sem_grupo_nao_soma_no_total_misto(self):
         _fonte_dados.limpar_dados()
         nf = self._nota_fiscal(self._emitente(), self._cliente())
-        self._adicionar_produto_ibscbs(nf, "000", codigo="001")
-        self._adicionar_produto_ibscbs(nf, "410", codigo="002")
-        self._adicionar_produto_ibscbs(nf, "820", codigo="003")
+        self._adicionar_produto_ibscbs(nf, "000", "gIBSCBS", codigo="001")
+        self._adicionar_produto_ibscbs(nf, "410", "nenhum", codigo="002")
+        self._adicionar_produto_ibscbs(nf, "820", "nenhum", codigo="003")
         nf.adicionar_pagamento(t_pag="01", x_pag="Dinheiro", v_pag=3000.00, ind_pag=0)
 
         xml = self._serializar_e_assinar()
@@ -1221,7 +1210,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         _fonte_dados.limpar_dados()
         nf = self._nota_fiscal(self._emitente(), self._cliente())
         kwargs = self._base_product_kwargs()
-        kwargs.update(ibscbs_cst="550", ibscbs_c_class_trib="550001")
+        kwargs.update(ibscbs_cst="550", ibscbs_c_class_trib="550001", ibscbs_grupo="gIBSCBS")
         nf.adicionar_produto_servico(**kwargs)
         nf.adicionar_pagamento(t_pag="01", x_pag="Dinheiro", v_pag=1000.00, ind_pag=0)
 
@@ -1251,6 +1240,174 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         # cMunFGIBS should NOT be present
         cmunfgibs = xml.xpath("//ns:ide/ns:cMunFGIBS", namespaces=self.ns)
         self.assertEqual(len(cmunfgibs), 0)
+
+    def _assert_xsd_oficial(self, xml):
+        schema = etree.XMLSchema(etree.parse(XSD_NFE_RTC))
+        self.assertTrue(schema.validate(xml), schema.error_log)
+
+    def _produto_reduzido(self, nf, cst, codigo, p_dif):
+        """Item at 2027 reference rates with a 60% reduction; ``p_dif`` 100 defers it all."""
+        dif = p_dif == Decimal("100")
+        kwargs = self._base_product_kwargs()
+        kwargs.update(
+            codigo=codigo,
+            ibscbs_cst=cst,
+            ibscbs_grupo="gIBSCBS",
+            ibscbs_c_class_trib=cst + "001",
+            ibscbs_vbc=Decimal("1000.00"),
+            ibscbs_p_ibs_uf=Decimal("0.1000"),
+            ibscbs_p_red_aliq_ibs_uf=Decimal("60.0000"),
+            ibscbs_p_aliq_efet_ibs_uf=Decimal("0.0400"),
+            ibscbs_p_dif_ibs_uf=p_dif,
+            ibscbs_v_dif_ibs_uf=Decimal("0.40") if dif else Decimal("0"),
+            ibscbs_v_ibs_uf=Decimal("0.00") if dif else Decimal("0.40"),
+            ibscbs_p_ibs_mun=Decimal("0.0000"),
+            ibscbs_v_ibs_mun=Decimal("0.00"),
+            ibscbs_v_ibs=Decimal("0.00") if dif else Decimal("0.40"),
+            ibscbs_p_cbs=Decimal("8.8000"),
+            ibscbs_p_red_aliq_cbs=Decimal("60.0000"),
+            ibscbs_p_aliq_efet_cbs=Decimal("3.5200"),
+            ibscbs_p_dif_cbs=p_dif,
+            ibscbs_v_dif_cbs=Decimal("35.20") if dif else Decimal("0"),
+            ibscbs_v_cbs=Decimal("0.00") if dif else Decimal("35.20"),
+        )
+        nf.adicionar_produto_servico(**kwargs)
+
+    def test_gred_e_gdif_na_ordem_do_xsd_e_vdif_somado_no_total(self):
+        _fonte_dados.limpar_dados()
+        nf = self._nota_fiscal(self._emitente(), self._cliente())
+        self._produto_reduzido(nf, "515", "001", Decimal("100"))
+        self._produto_reduzido(nf, "200", "002", Decimal("0"))
+        nf.adicionar_pagamento(t_pag="01", x_pag="Dinheiro", v_pag=2000.00, ind_pag=0)
+
+        xml = self._serializar_e_assinar()
+
+        self._assert_xsd_oficial(xml)
+        diferido, reduzido = xml.xpath("//ns:IBSCBS/ns:gIBSCBS/ns:gCBS", namespaces=self.ns)
+        self.assertEqual(
+            [etree.QName(e).localname for e in diferido],
+            ["pCBS", "gDif", "gRed", "vCBS"],
+        )
+        self.assertEqual(diferido.findtext("ns:gDif/ns:pDif", namespaces=self.ns), "100.0000")
+        self.assertEqual(diferido.findtext("ns:gDif/ns:vDif", namespaces=self.ns), "35.20")
+        self.assertEqual(diferido.findtext("ns:gRed/ns:pRedAliq", namespaces=self.ns), "60.0000")
+        self.assertEqual(diferido.findtext("ns:gRed/ns:pAliqEfet", namespaces=self.ns), "3.5200")
+        self.assertEqual([etree.QName(e).localname for e in reduzido], ["pCBS", "gRed", "vCBS"])
+        ibs_mun = xml.xpath("//ns:gIBSCBS/ns:gIBSMun", namespaces=self.ns)[0]
+        self.assertEqual([etree.QName(e).localname for e in ibs_mun], ["pIBSMun", "vIBSMun"])
+
+        self.assertEqual(self._total(xml, "ns:gCBS/ns:vDif"), Decimal("35.20"))
+        self.assertEqual(self._total(xml, "ns:gIBS/ns:gIBSUF/ns:vDif"), Decimal("0.40"))
+        self.assertEqual(self._total(xml, "ns:gIBS/ns:gIBSMun/ns:vDif"), Decimal("0.00"))
+        self._assert_soma_itens_igual_total(xml)
+
+    def test_diferimento_total_ainda_emite_vdif_nos_totais(self):
+        _fonte_dados.limpar_dados()
+        nf = self._nota_fiscal(self._emitente(), self._cliente())
+        self._produto_reduzido(nf, "510", "001", Decimal("100"))
+        nf.adicionar_pagamento(t_pag="01", x_pag="Dinheiro", v_pag=1000.00, ind_pag=0)
+
+        xml = self._serializar_e_assinar()
+
+        self._assert_xsd_oficial(xml)
+        self.assertEqual(self._total(xml, "ns:gCBS/ns:vCBS"), Decimal("0.00"))
+        self.assertEqual(self._total(xml, "ns:gCBS/ns:vDif"), Decimal("35.20"))
+        self.assertEqual(self._total(xml, "ns:gIBS/ns:gIBSUF/ns:vDif"), Decimal("0.40"))
+
+    def _produto_is(self, nf, codigo, **is_kwargs):
+        kwargs = self._base_product_kwargs()
+        kwargs.update(
+            codigo=codigo,
+            ibscbs_cst="000",
+            ibscbs_grupo="gIBSCBS",
+            ibscbs_c_class_trib="000001",
+            ibscbs_vbc=Decimal("1000.00"),
+            ibscbs_p_ibs_uf=Decimal("0.1000"),
+            ibscbs_v_ibs_uf=Decimal("1.00"),
+            ibscbs_p_ibs_mun=Decimal("0.0000"),
+            ibscbs_v_ibs_mun=Decimal("0.00"),
+            ibscbs_v_ibs=Decimal("1.00"),
+            ibscbs_p_cbs=Decimal("0.9000"),
+            ibscbs_v_cbs=Decimal("9.00"),
+            is_cst_selec="000",
+            is_c_class_trib="000001",
+            **is_kwargs,
+        )
+        nf.adicionar_produto_servico(**kwargs)
+
+    def test_is_ad_valorem_e_ad_rem_com_istot_e_vnftot(self):
+        _fonte_dados.limpar_dados()
+        nf = self._nota_fiscal(self._emitente(), self._cliente())
+        self._produto_is(
+            nf,
+            "001",
+            is_vbc=Decimal("1000.00"),
+            is_aliquota=Decimal("10.0000"),
+            is_valor=Decimal("100.00"),
+        )
+        self._produto_is(
+            nf,
+            "002",
+            is_vbc=Decimal("1000.00"),
+            is_aliquota=Decimal("0.0000"),
+            is_p_is_espec=Decimal("1.5000"),
+            is_u_trib="LT",
+            is_q_trib=Decimal("10.0000"),
+            is_valor=Decimal("15.00"),
+        )
+        self._adicionar_produto_ibscbs(nf, "000", "gIBSCBS", codigo="003")
+        nf.adicionar_pagamento(t_pag="01", x_pag="Dinheiro", v_pag=3000.00, ind_pag=0)
+
+        xml = self._serializar_e_assinar()
+
+        self._assert_xsd_oficial(xml)
+        dets = xml.xpath("//ns:det/ns:imposto", namespaces=self.ns)
+        self.assertEqual([etree.QName(e).localname for e in dets[0]][-2:], ["IS", "IBSCBS"])
+        ad_valorem, ad_rem = xml.xpath("//ns:det/ns:imposto/ns:IS", namespaces=self.ns)
+        self.assertEqual(
+            [etree.QName(e).localname for e in ad_valorem],
+            ["CSTIS", "cClassTribIS", "vBCIS", "pIS", "vIS"],
+        )
+        self.assertEqual(ad_valorem.findtext("ns:CSTIS", namespaces=self.ns), "000")
+        self.assertEqual(
+            [etree.QName(e).localname for e in ad_rem],
+            ["CSTIS", "cClassTribIS", "vBCIS", "pIS", "pISEspec", "uTrib", "qTrib", "vIS"],
+        )
+        self.assertEqual(len(xml.xpath("//ns:det[3]/ns:imposto/ns:IS", namespaces=self.ns)), 0)
+
+        total = xml.xpath("//ns:total", namespaces=self.ns)[0]
+        self.assertEqual(
+            [etree.QName(e).localname for e in total], ["ICMSTot", "ISTot", "IBSCBSTot", "vNFTot"]
+        )
+        self.assertEqual(total.findtext("ns:ISTot/ns:vIS", namespaces=self.ns), "115.00")
+        v_nf = Decimal(total.findtext("ns:ICMSTot/ns:vNF", namespaces=self.ns))
+        self.assertEqual(
+            Decimal(total.findtext("ns:vNFTot", namespaces=self.ns)),
+            v_nf + Decimal("115.00") + Decimal("3.00") + Decimal("27.00"),
+        )
+
+    def test_is_sem_base_emite_so_cst_e_classificacao(self):
+        _fonte_dados.limpar_dados()
+        nf = self._nota_fiscal(self._emitente(), self._cliente())
+        self._produto_is(nf, "001")
+        nf.adicionar_pagamento(t_pag="01", x_pag="Dinheiro", v_pag=1000.00, ind_pag=0)
+
+        xml = self._serializar_e_assinar()
+
+        self._assert_xsd_oficial(xml)
+        is_tag = xml.xpath("//ns:det/ns:imposto/ns:IS", namespaces=self.ns)[0]
+        self.assertEqual([etree.QName(e).localname for e in is_tag], ["CSTIS", "cClassTribIS"])
+        self.assertEqual(xml.findtext(".//ns:ISTot/ns:vIS", namespaces=self.ns), "0.00")
+
+    def test_notas_existentes_validam_no_xsd_oficial(self):
+        for grupo in ("gIBSCBS", "nenhum"):
+            with self.subTest(grupo=grupo):
+                _fonte_dados.limpar_dados()
+                nf = self._nota_fiscal(self._emitente(), self._cliente())
+                self._adicionar_produto_ibscbs(nf, "000", grupo)
+                nf.adicionar_pagamento(t_pag="01", x_pag="Dinheiro", v_pag=1000.00, ind_pag=0)
+
+                self._assert_xsd_oficial(self._serializar_e_assinar())
 
 
 if __name__ == "__main__":

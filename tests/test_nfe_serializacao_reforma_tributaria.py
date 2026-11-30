@@ -245,9 +245,9 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         cclass = xml.xpath("//ns:IBSCBS/ns:cClassTrib", namespaces=self.ns)[0].text
         self.assertEqual(cclass, "000002")
 
-        # No gIBSCBS group (CST 222 is not in taxable CSTs)
+        # Official SITR_IND_GIBSCBS is set for CST 222, so gIBSCBS is emitted
         gibscbs = xml.xpath("//ns:IBSCBS/ns:gIBSCBS", namespaces=self.ns)
-        self.assertEqual(len(gibscbs), 0)
+        self.assertEqual(len(gibscbs), 1)
 
         # No IS group
         is_group = xml.xpath("//ns:det/ns:imposto/ns:IS", namespaces=self.ns)
@@ -1134,6 +1134,104 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         ibscbs_tot_elem = xml.xpath("//ns:IBSCBSTot", namespaces=self.ns)[0]
         ibscbs_tot_children = [child.tag.split("}")[-1] for child in ibscbs_tot_elem]
         self.assertEqual(ibscbs_tot_children, ["vBCIBSCBS", "gIBS", "gCBS", "gMono"])
+
+    # ------------------------------------------------------------------
+    # CST -> item group routing (official SITR_IND_* indicators)
+    # ------------------------------------------------------------------
+    def _adicionar_produto_ibscbs(self, nf, cst, codigo="001"):
+        kwargs = self._base_product_kwargs()
+        kwargs.update(
+            codigo=codigo,
+            ibscbs_cst=cst,
+            ibscbs_c_class_trib=cst + "001",
+            ibscbs_vbc=Decimal("1000.00"),
+            ibscbs_p_ibs_uf=Decimal("0.1000"),
+            ibscbs_v_ibs_uf=Decimal("1.00"),
+            ibscbs_p_ibs_mun=Decimal("0.0000"),
+            ibscbs_v_ibs_mun=Decimal("0.00"),
+            ibscbs_v_ibs=Decimal("1.00"),
+            ibscbs_p_cbs=Decimal("0.9000"),
+            ibscbs_v_cbs=Decimal("9.00"),
+        )
+        nf.adicionar_produto_servico(**kwargs)
+
+    def _soma_itens(self, xml, campo):
+        valores = xml.xpath("//ns:det/ns:imposto/ns:IBSCBS/ns:gIBSCBS/" + campo, namespaces=self.ns)
+        return sum((Decimal(v.text) for v in valores), Decimal("0.00"))
+
+    def _total(self, xml, campo):
+        valores = xml.xpath("//ns:total/ns:IBSCBSTot/" + campo, namespaces=self.ns)
+        self.assertEqual(len(valores), 1, campo)
+        return Decimal(valores[0].text)
+
+    def _assert_soma_itens_igual_total(self, xml):
+        self.assertEqual(len(xml.xpath("//ns:total/ns:IBSCBSTot", namespaces=self.ns)), 1)
+        self.assertEqual(self._soma_itens(xml, "ns:vBC"), self._total(xml, "ns:vBCIBSCBS"))
+        if not xml.xpath("//ns:IBSCBS/ns:gIBSCBS", namespaces=self.ns):
+            self.assertEqual(len(xml.xpath("//ns:IBSCBSTot/ns:gIBS", namespaces=self.ns)), 0)
+            self.assertEqual(len(xml.xpath("//ns:IBSCBSTot/ns:gCBS", namespaces=self.ns)), 0)
+            return
+        pares = (
+            ("ns:gIBSUF/ns:vIBSUF", "ns:gIBS/ns:gIBSUF/ns:vIBSUF"),
+            ("ns:gIBSMun/ns:vIBSMun", "ns:gIBS/ns:gIBSMun/ns:vIBSMun"),
+            ("ns:vIBS", "ns:gIBS/ns:vIBS"),
+            ("ns:gCBS/ns:vCBS", "ns:gCBS/ns:vCBS"),
+        )
+        for item, total in pares:
+            self.assertEqual(self._soma_itens(xml, item), self._total(xml, total), item)
+
+    def test_grupo_item_por_cst_soma_itens_igual_total(self):
+        com_grupo = ("000", "010", "011", "200", "220", "221", "222", "510", "515", "550", "830")
+        sem_grupo = ("400", "410", "800", "810", "811", "820")
+        for cst in com_grupo + sem_grupo:
+            with self.subTest(cst=cst):
+                _fonte_dados.limpar_dados()
+                nf = self._nota_fiscal(self._emitente(), self._cliente())
+                self._adicionar_produto_ibscbs(nf, cst)
+                nf.adicionar_pagamento(t_pag="01", x_pag="Dinheiro", v_pag=1000.00, ind_pag=0)
+
+                xml = self._serializar_e_assinar()
+
+                gibscbs = xml.xpath("//ns:IBSCBS/ns:gIBSCBS", namespaces=self.ns)
+                self.assertEqual(len(gibscbs), 1 if cst in com_grupo else 0)
+                self.assertEqual(
+                    len(xml.xpath("//ns:IBSCBS/ns:gIBSCBSMono", namespaces=self.ns)), 0
+                )
+                self._assert_soma_itens_igual_total(xml)
+                esperado_vbc = Decimal("1000.00") if cst in com_grupo else Decimal("0.00")
+                self.assertEqual(self._total(xml, "ns:vBCIBSCBS"), esperado_vbc)
+
+    def test_item_sem_grupo_nao_soma_no_total_misto(self):
+        _fonte_dados.limpar_dados()
+        nf = self._nota_fiscal(self._emitente(), self._cliente())
+        self._adicionar_produto_ibscbs(nf, "000", codigo="001")
+        self._adicionar_produto_ibscbs(nf, "410", codigo="002")
+        self._adicionar_produto_ibscbs(nf, "820", codigo="003")
+        nf.adicionar_pagamento(t_pag="01", x_pag="Dinheiro", v_pag=3000.00, ind_pag=0)
+
+        xml = self._serializar_e_assinar()
+
+        self.assertEqual(len(xml.xpath("//ns:IBSCBS/ns:gIBSCBS", namespaces=self.ns)), 1)
+        self.assertEqual(self._total(xml, "ns:vBCIBSCBS"), Decimal("1000.00"))
+        self.assertEqual(self._total(xml, "ns:gCBS/ns:vCBS"), Decimal("9.00"))
+        self._assert_soma_itens_igual_total(xml)
+
+    def test_grupo_item_zerado_emite_total_zerado(self):
+        """A gIBSCBS item with every amount at zero still needs IBSCBSTot/gIBS/gCBS."""
+        _fonte_dados.limpar_dados()
+        nf = self._nota_fiscal(self._emitente(), self._cliente())
+        kwargs = self._base_product_kwargs()
+        kwargs.update(ibscbs_cst="550", ibscbs_c_class_trib="550001")
+        nf.adicionar_produto_servico(**kwargs)
+        nf.adicionar_pagamento(t_pag="01", x_pag="Dinheiro", v_pag=1000.00, ind_pag=0)
+
+        xml = self._serializar_e_assinar()
+
+        self.assertEqual(len(xml.xpath("//ns:IBSCBS/ns:gIBSCBS", namespaces=self.ns)), 1)
+        self._assert_soma_itens_igual_total(xml)
+        self.assertEqual(self._total(xml, "ns:vBCIBSCBS"), Decimal("0.00"))
+        self.assertEqual(self._total(xml, "ns:gIBS/ns:vIBS"), Decimal("0.00"))
+        self.assertEqual(self._total(xml, "ns:gCBS/ns:vCBS"), Decimal("0.00"))
 
     # ------------------------------------------------------------------
     # Test 10: cMunFGIBS NOT emitted when not set

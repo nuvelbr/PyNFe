@@ -18,6 +18,8 @@ from pynfe.utils import (
 )
 from pynfe.utils.flags import (
     CODIGOS_ESTADOS,
+    IBSCBS_CST_GIBSCBS,
+    IBSCBS_CST_GIBSCBS_MONO,
     NAMESPACE_MDFE,
     NAMESPACE_NFE,
     NAMESPACE_SIG,
@@ -1316,14 +1318,6 @@ class SerializacaoXML(Serializacao):
     # Reforma Tributaria - IVA Dual (NT 2025.002-RTC)
     # =============================================
 
-    # CSTs that have taxable values (vBC, rates, amounts) and use <gIBSCBS>
-    _IBSCBS_CST_TRIBUTADOS = ("000", "010", "200", "400", "510", "600", "800", "810", "900")
-
-    # CSTs that use the monophasic tax regime and emit <gIBSCBSMono> instead of <gIBSCBS>
-    # (qBCMono, adRemIBS/adRemCBS, vIBSMono/vCBSMono). Start with 620 (combustiveis);
-    # 630/640 will be added when SEFAZ publishes the corresponding cClassTrib codes.
-    _IBSCBS_CST_MONOFASICO = ("620",)
-
     def _serializar_imposto_ibscbs(
         self, produto_servico, modelo, tag_raiz="imposto", retorna_string=True
     ):
@@ -1357,9 +1351,9 @@ class SerializacaoXML(Serializacao):
         if produto_servico.ibscbs_c_class_trib:
             etree.SubElement(ibscbs, "cClassTrib").text = produto_servico.ibscbs_c_class_trib
 
-        if produto_servico.ibscbs_cst in self._IBSCBS_CST_MONOFASICO:
+        if produto_servico.ibscbs_cst in IBSCBS_CST_GIBSCBS_MONO:
             self._serializar_gibscbs_mono(produto_servico, ibscbs)
-        elif produto_servico.ibscbs_cst in self._IBSCBS_CST_TRIBUTADOS:
+        elif produto_servico.ibscbs_cst in IBSCBS_CST_GIBSCBS:
             self._serializar_gibscbs(produto_servico, ibscbs)
 
     def _serializar_gibscbs(self, produto_servico, ibscbs):
@@ -1875,26 +1869,19 @@ class SerializacaoXML(Serializacao):
 
         # Reforma Tributaria - Totais IVA Dual (Group W03 - IBSCBSTot)
         # Type: TIBSCBSMonoTot (PL 010b DFeTiposBasicos_v1.00.xsd)
-        # ``has_mono`` is true when at least one item routed to <gIBSCBSMono>:
-        # SEFAZ rejects with cStat 1119 ("Total de IBS e CBS nao informado")
-        # when items emit monofasia but the IBSCBSTot/gMono total is missing.
-        # During Teste de Carga 2026, every ad rem is zero so the regular
-        # accumulators stay at 0; the count flag forces emission anyway.
+        # Emission follows the item counts, not the amounts: SEFAZ rejects with
+        # cStat 1119 ("Total de IBS e CBS nao informado") when an item carries
+        # <IBSCBS> and the total is missing, even when every amount is zero
+        # (Teste de Carga 2026, CST 222/550 with zeroed values).
         has_mono = nota_fiscal.totais_mono_item_count > 0
-        has_reforma = (
-            nota_fiscal.totais_vbc_ibscbs
-            or nota_fiscal.totais_ibs
-            or nota_fiscal.totais_cbs
-            or has_mono
-        )
-        if has_reforma:
+        has_gibscbs = nota_fiscal.totais_gibscbs_item_count > 0
+        if nota_fiscal.totais_ibscbs_item_count > 0:
             ibscbs_tot = etree.SubElement(total, "IBSCBSTot")
             etree.SubElement(ibscbs_tot, "vBCIBSCBS").text = "{:.2f}".format(
                 nota_fiscal.totais_vbc_ibscbs
             )
 
-            # gIBS (optional — emit if any IBS value exists)
-            if nota_fiscal.totais_ibs_uf or nota_fiscal.totais_ibs_mun or nota_fiscal.totais_ibs:
+            if has_gibscbs:
                 g_ibs = etree.SubElement(ibscbs_tot, "gIBS")
 
                 g_ibs_uf = etree.SubElement(g_ibs, "gIBSUF")
@@ -1915,8 +1902,7 @@ class SerializacaoXML(Serializacao):
                 etree.SubElement(g_ibs, "vCredPres").text = "0.00"
                 etree.SubElement(g_ibs, "vCredPresCondSus").text = "0.00"
 
-            # gCBS (optional — emit if any CBS value exists)
-            if nota_fiscal.totais_cbs:
+            if has_gibscbs:
                 g_cbs = etree.SubElement(ibscbs_tot, "gCBS")
                 etree.SubElement(g_cbs, "vDif").text = "0.00"
                 etree.SubElement(g_cbs, "vDevTrib").text = "0.00"

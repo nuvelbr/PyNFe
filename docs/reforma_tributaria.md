@@ -173,15 +173,15 @@ nota_fiscal.adicionar_produto_servico(
 )
 ```
 
-### Example: exempt product (CST 222)
+### Example: product without an item group (CST 410)
 
 ```python
 nota_fiscal.adicionar_produto_servico(
     # ... product fields ...
 
-    # Exempt IBSCBS — only CST and cClassTrib, no amounts
-    ibscbs_cst="222",
-    ibscbs_c_class_trib="000002",
+    # Only CST and cClassTrib, no amounts
+    ibscbs_cst="410",
+    ibscbs_c_class_trib="410001",
 )
 ```
 
@@ -292,12 +292,12 @@ The `<IBSCBS>` group is added as a direct child of `<imposto>`, after `<COFINS>`
 </det>
 ```
 
-For non-taxed CSTs (e.g. 222 — exemption):
+For CSTs without an item group (e.g. 410):
 
 ```xml
 <IBSCBS>
-  <CST>222</CST>
-  <cClassTrib>000002</cClassTrib>
+  <CST>410</CST>
+  <cClassTrib>410001</cClassTrib>
 </IBSCBS>
 ```
 
@@ -348,7 +348,7 @@ The totals live in a group **separate** from `<ICMSTot>`, as a sibling inside `<
 </total>
 ```
 
-> The `gIBS` and `gCBS` subgroups are optional (`minOccurs="0"`) — emitted only when there are amounts. The `vDif`, `vDevTrib`, `vCredPres` and `vCredPresCondSus` fields are mandatory inside each subgroup (emitted as "0.00" when unused).
+> The `gIBS` and `gCBS` subgroups are optional (`minOccurs="0"`) — emitted whenever any item carries `<gIBSCBS>`, even when every amount is zero. The `vDif`, `vDevTrib`, `vCredPres` and `vCredPresCondSus` fields are mandatory inside each subgroup (emitted as "0.00" when unused).
 >
 > The `gMono` subgroup is optional, but mandatory whenever any NF-e item carries `<gIBSCBSMono>` (CST 620, etc.). When emitted, **all six children** are mandatory (`vIBSMono`, `vCBSMono`, `vIBSMonoReten`, `vCBSMonoReten`, `vIBSMonoRet`, `vCBSMonoRet`). Omitting `<gMono>` in an NF-e with single-phase items makes SEFAZ reject it with `cStat 1119 - "Total de IBS e CBS nao informado"`. The `Reten`/`Ret` totals are not accumulated at item level yet (PyNFe still only emits `<gMonoPadrao>`), so they will be "0.00" until `<gMonoReten>` / `<gMonoRet>` / `<gMonoDif>` are supported at item level.
 
@@ -366,23 +366,21 @@ The totals live in a group **separate** from `<ICMSTot>`, as a sibling inside `<
 
 ## Serialization rules
 
-### Taxed CSTs (emit `gIBSCBS` with amounts)
+### Item group routing (official `SITR_IND_*` indicators)
 
-CSTs: 000, 010, 200, 400, 510, 600, 620, 800, 810, 900
+Source of truth: `IBSCBS_CST_GIBSCBS` and `IBSCBS_CST_GIBSCBS_MONO` in `pynfe/utils/flags.py`.
 
-These CSTs generate the full `<gIBSCBS>` subgroup with `vBC`, `gIBSUF`, `gIBSMun`, `vIBS` and `gCBS`.
+- `<gIBSCBS>` (`vBC`, `gIBSUF`, `gIBSMun`, `vIBS`, `gCBS`): 000, 010, 011, 200, 220, 221, 222, 510, 515, 550, 830
+- `<gIBSCBSMono>`: 620
+- Any other CST (e.g. 400, 410, 800, 810, 811, 820): only `<CST>` and `<cClassTrib>`
 
-### Non-taxed CSTs (only CST + cClassTrib)
-
-CSTs: 100, 110, 222, 300, 410
-
-These CSTs generate only `<CST>` and `<cClassTrib>`, without `<gIBSCBS>`.
+Only items that emit an item group contribute to `<IBSCBSTot>`, so the item sum always equals the total; values passed for a CST without a group are ignored.
 
 ### Other rules
 
 - **`cClassTrib`**: Emitted when provided (mandatory field in practice)
 - **`cMunFGIBS`**: Emitted in `<ide>` only when provided
-- **`<IBSCBSTot>`**: Tipo `TIBSCBSMonoTot`. Omitted if all totals are zero AND no item carries `<gIBSCBSMono>`. When emitted, `vBCIBSCBS` is mandatory as the first child; `gIBS`, `gCBS` and `gMono` are optional (but `gMono` is mandatory whenever there are single-phase items)
+- **`<IBSCBSTot>`**: Tipo `TIBSCBSMonoTot`. Emitted whenever any item carries `<IBSCBS>` (even with zero amounts or no item group; omitting it raises `cStat 1119`), omitted otherwise. When emitted, `vBCIBSCBS` is mandatory as the first child; `gIBS`, `gCBS` and `gMono` are optional (but `gMono` is mandatory whenever there are single-phase items)
 - **`<IBSCBS>`**: Tipo `TTribNFe`. Omitted entirely if `ibscbs_cst` is not provided
 - **IS (`<IS>`)**: Tipo `TIS`. **Not emitted in the XML** — serialization disabled until 2027
 - **`<ISTot>`**: Tipo `TISTot`. **Not emitted** — will be a sibling of `<IBSCBSTot>` (before it in the schema)

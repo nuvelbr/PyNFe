@@ -6,15 +6,14 @@ from pynfe import get_version
 
 # from pynfe.utils import so_numeros, memoize
 from pynfe.utils import so_numeros
-from pynfe.utils.flags import CODIGOS_ESTADOS, NF_STATUS
+from pynfe.utils.flags import (
+    CODIGOS_ESTADOS,
+    IBSCBS_CST_GIBSCBS,
+    IBSCBS_CST_GIBSCBS_MONO,
+    NF_STATUS,
+)
 
 from .base import CampoDeprecated, Entidade
-
-# CSTs IBS/CBS that route to <gIBSCBSMono> instead of <gIBSCBS>. Mirrors
-# the constant in pynfe.processamento.serializacao but defined here so the
-# NotaFiscal accumulator can detect monofasic items without importing the
-# serializer. Keep in sync with SerializacaoXML._IBSCBS_CST_MONOFASICO.
-_IBSCBS_CST_MONOFASICO = ("620",)
 
 
 class NotaFiscal(Entidade):
@@ -315,6 +314,11 @@ class NotaFiscal(Entidade):
     totais_ibs = Decimal()
     totais_cbs = Decimal()
     totais_is = Decimal()
+    # IBSCBSTot follows the items, not their values: any item with <IBSCBS>
+    # requires the total (cStat 1119 otherwise), and any item with <gIBSCBS>
+    # requires gIBS/gCBS, even when every amount is zero (e.g. CST 222/550).
+    totais_ibscbs_item_count = int()
+    totais_gibscbs_item_count = int()
 
     # Reforma Tributaria - Totais Monofasia (Group W03 - IBSCBSTot/gMono)
     # Per NT 2025.002-RTC schema TIBSCBSMonoTot, when ANY item carries
@@ -500,11 +504,15 @@ class NotaFiscal(Entidade):
         self.totais_icms_v_icms_mono_ret += obj.icms_v_icms_mono_ret
 
         # Reforma Tributaria - IVA Dual (NT 2025.002-RTC)
-        self.totais_vbc_ibscbs += obj.ibscbs_vbc
-        self.totais_ibs_uf += obj.ibscbs_v_ibs_uf
-        self.totais_ibs_mun += obj.ibscbs_v_ibs_mun
-        self.totais_ibs += obj.ibscbs_v_ibs
-        self.totais_cbs += obj.ibscbs_v_cbs
+        if obj.ibscbs_cst:
+            self.totais_ibscbs_item_count += 1
+        if obj.ibscbs_cst in IBSCBS_CST_GIBSCBS:
+            self.totais_gibscbs_item_count += 1
+            self.totais_vbc_ibscbs += obj.ibscbs_vbc
+            self.totais_ibs_uf += obj.ibscbs_v_ibs_uf
+            self.totais_ibs_mun += obj.ibscbs_v_ibs_mun
+            self.totais_ibs += obj.ibscbs_v_ibs
+            self.totais_cbs += obj.ibscbs_v_cbs
         self.totais_is += obj.is_valor
 
         # Reforma Tributaria - Totais Monofasia (IBSCBSTot/gMono per NT 2025.002-RTC)
@@ -517,9 +525,9 @@ class NotaFiscal(Entidade):
         # ``totais_mono_item_count`` is incremented when CST routes to mono,
         # giving the serializer a stable signal to emit <gMono> even if every
         # value is zero (Teste de Carga 2026 scenario).
-        self.totais_v_ibs_mono += obj.ibscbs_v_tot_ibs_mono_item
-        self.totais_v_cbs_mono += obj.ibscbs_v_tot_cbs_mono_item
-        if obj.ibscbs_cst in _IBSCBS_CST_MONOFASICO:
+        if obj.ibscbs_cst in IBSCBS_CST_GIBSCBS_MONO:
+            self.totais_v_ibs_mono += obj.ibscbs_v_tot_ibs_mono_item
+            self.totais_v_cbs_mono += obj.ibscbs_v_tot_cbs_mono_item
             self.totais_mono_item_count += 1
 
         # TODO calcular impostos aproximados

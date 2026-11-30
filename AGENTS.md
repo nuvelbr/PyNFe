@@ -14,7 +14,7 @@ Before reading a mapped source file longer than 200 lines, read its map in `docs
 
 ## Commands and full checks
 
-Use Python 3.9+ in an isolated environment.
+Use Python 3.10+ in an isolated environment.
 
 ```bash
 python -m pip install --upgrade pip
@@ -28,7 +28,7 @@ git diff --check
 
 `requirements-dev.txt` pins Ruff 0.12.5, matching the existing Poetry minimum; use that environment so lint results are reproducible.
 
-A focused `pytest tests/<file>.py` is useful during development but never replaces the full suite. Project metadata requires Python 3.9+, and CI tests every supported minor from 3.9 through 3.13; do not claim support outside that declared range or weaken it to accommodate an obsolete runner. Pushes and PRs run format, lint, and tests across the CI matrix. Every push also builds distributions; publishing occurs only for tags. Do not create a tag or publish without explicit authorization.
+A focused `pytest tests/<file>.py` is useful during development but never replaces the full suite. Project metadata requires Python 3.10+, and CI tests every supported minor from 3.10 through 3.13; do not claim support outside that declared range or weaken it to accommodate an obsolete runner. Pushes and PRs run format, lint, and tests across the CI matrix. Every push also builds distributions; publishing occurs only for tags. Do not create a tag or publish without explicit authorization.
 
 ## Architecture and invariants
 

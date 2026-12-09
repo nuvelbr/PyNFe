@@ -1417,12 +1417,12 @@ class SerializacaoXML(Serializacao):
         etree.SubElement(grupo, tag_valor).text = "{:.2f}".format(valor or 0)
 
     def _serializar_gibscbs_mono(self, produto_servico, ibscbs):
-        """Serializa <gIBSCBSMono> para CSTs monofasicas (620).
+        """Serialize <gIBSCBSMono> for single-phase CSTs (620).
 
-        Layout PL_010h (NT 2025.002-RTC v1.50, type TMonofasia), em producao
-        desde 2026-11-03: um grupo ad rem por tributo, cada um com seu
-        <gMonoPadrao>, seguidos dos totais do item (obrigatorios). Os grupos
-        ad valorem, gMonoReten, gMonoRet e gpBioDiferenca nao sao emitidos.
+        PL_010h layout (NT 2025.002-RTC v1.50, type TMonofasia), enforced in
+        production since 2026-11-03: one ad rem group per tax, each with its
+        own <gMonoPadrao>, followed by the mandatory item totals. The ad
+        valorem, gMonoReten, gMonoRet and gpBioDiferenca groups are not emitted.
 
             <gIBSCBSMono>
                 <gIBSMonoAdRem><gMonoPadrao>

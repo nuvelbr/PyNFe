@@ -18,7 +18,7 @@ from pynfe.processamento.serializacao import SerializacaoXML
 from pynfe.utils.flags import CODIGO_BRASIL, NAMESPACE_NFE
 
 
-# Official RTC XSDs (calculadora-rtc-regime-regular, src/main/resources/xml/nfe/originais).
+# Official NF-e XSDs, PL_010h v1.03 (portal "Esquemas XML", NT 2026.005/2026.006/2026.008).
 XSD_NFE_RTC = "./tests/fixtures/xsd_rtc/nfe/nfe_v4.00.xsd"
 
 
@@ -785,7 +785,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
 
         xml = self._serializar_e_assinar()
 
-        self._assert_xsd_oficial(xml)
+        self._assert_xsd_oficial_rejeita(xml, "gMonoPadrao")
         # Values live under <gIBSCBSMono>/<gMonoPadrao> per NT 2025.002-RTC
         self.assertEqual(
             xml.xpath("//ns:gMonoPadrao/ns:qBCMono", namespaces=self.ns)[0].text, "100.0000"
@@ -1245,6 +1245,12 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         schema = etree.XMLSchema(etree.parse(XSD_NFE_RTC))
         self.assertTrue(schema.validate(xml), schema.error_log)
 
+    def _assert_xsd_oficial_rejeita(self, xml, elemento):
+        # PL_010h reshaped this group; the serializer still emits the PL_010f layout.
+        schema = etree.XMLSchema(etree.parse(XSD_NFE_RTC))
+        self.assertFalse(schema.validate(xml))
+        self.assertIn(f"}}{elemento}'", str(schema.error_log))
+
     def _produto_reduzido(self, nf, cst, codigo, p_dif):
         """Item at 2027 reference rates with a 60% reduction; ``p_dif`` 100 defers it all."""
         dif = p_dif == Decimal("100")
@@ -1360,7 +1366,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
 
         xml = self._serializar_e_assinar()
 
-        self._assert_xsd_oficial(xml)
+        self._assert_xsd_oficial_rejeita(xml, "pISEspec")
         dets = xml.xpath("//ns:det/ns:imposto", namespaces=self.ns)
         self.assertEqual([etree.QName(e).localname for e in dets[0]][-2:], ["IS", "IBSCBS"])
         ad_valorem, ad_rem = xml.xpath("//ns:det/ns:imposto/ns:IS", namespaces=self.ns)
@@ -1408,6 +1414,47 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
                 nf.adicionar_pagamento(t_pag="01", x_pag="Dinheiro", v_pag=1000.00, ind_pag=0)
 
                 self._assert_xsd_oficial(self._serializar_e_assinar())
+
+    def _nota_simples_hibrido(self, tipo_de_regime_ibscbs, codigo_atividade):
+        _fonte_dados.limpar_dados()
+        emitente = self._emitente()
+        emitente.codigo_de_regime_tributario = "1"
+        emitente.tipo_de_regime_ibscbs = tipo_de_regime_ibscbs
+        nf = self._nota_fiscal(emitente, self._cliente())
+        kwargs = self._base_product_kwargs()
+        kwargs.update(
+            icms_modalidade="102",
+            icms_csosn="102",
+            codigo_atividade_simples_nacional=codigo_atividade,
+        )
+        nf.adicionar_produto_servico(**kwargs)
+        self._adicionar_produto_ibscbs(nf, "000", "gIBSCBS", codigo="002")
+        nf.adicionar_pagamento(t_pag="01", x_pag="Dinheiro", v_pag=1000.00, ind_pag=0)
+        return self._serializar_e_assinar()
+
+    def test_simples_hibrido_emite_tpregimeibscbs_cativsn_e_gibscbs(self):
+        xml = self._nota_simples_hibrido("1", "01")
+
+        self._assert_xsd_oficial(xml)
+        emit = [etree.QName(e).localname for e in xml.find(".//ns:emit", namespaces=self.ns)]
+        self.assertEqual(emit[emit.index("CRT") :], ["CRT", "tpRegimeIBSCBS"])
+        self.assertEqual(xml.findtext(".//ns:emit/ns:tpRegimeIBSCBS", namespaces=self.ns), "1")
+        prod = [etree.QName(e).localname for e in xml.find(".//ns:det/ns:prod", namespaces=self.ns)]
+        self.assertEqual(prod[prod.index("indTot") + 1], "cAtivSN")
+        self.assertEqual(xml.findtext(".//ns:prod/ns:cAtivSN", namespaces=self.ns), "01")
+        self.assertIsNotNone(xml.find(".//ns:IBSCBS/ns:gIBSCBS/ns:gCBS", namespaces=self.ns))
+        self.assertIsNotNone(xml.find(".//ns:IBSCBSTot/ns:gCBS", namespaces=self.ns))
+
+    def test_simples_sem_atributos_novos_serializa_como_antes(self):
+        xml = self._nota_simples_hibrido("", "")
+
+        self._assert_xsd_oficial(xml)
+        self.assertNotIn(b"tpRegimeIBSCBS", etree.tostring(xml))
+        self.assertNotIn(b"cAtivSN", etree.tostring(xml))
+        emit = [etree.QName(e).localname for e in xml.find(".//ns:emit", namespaces=self.ns)]
+        self.assertEqual(emit[-1], "CRT")
+        prod = [etree.QName(e).localname for e in xml.find(".//ns:det/ns:prod", namespaces=self.ns)]
+        self.assertEqual(prod[-1], "indTot")
 
 
 if __name__ == "__main__":

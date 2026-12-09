@@ -259,6 +259,15 @@ Totals are accumulated automatically when calling `adicionar_produto_servico()`.
 |-------|---------|-----------|
 | `municipio_fato_gerador_ibs` | `cMunFGIBS` | IBGE code of the municipality of the IBS taxable event (7 digits) |
 
+### Simples Nacional with the regular IBS/CBS regime (NT 2026.005, PL_010h)
+
+| Entity field | XML Tag | Description |
+|-------|---------|-----------|
+| `Emitente.tipo_de_regime_ibscbs` | `emit/tpRegimeIBSCBS` | `1`-`4`; `1` = CRT 1/2 that opted for the regular IBS/CBS regime. Emitted right after `CRT` |
+| `codigo_atividade_simples_nacional` (product) | `det/prod/cAtivSN` | `01`-`04` or `90`. Emitted right after `indTot` |
+
+Both are optional and emit nothing when empty. A CRT 1 note with `tpRegimeIBSCBS=1` sends the ordinary `gIBSCBS` group (not `gTribSN`, which PyNFe does not emit).
+
 ## Generated XML structure
 
 ### Item — inside `<det><imposto>`

@@ -44,31 +44,38 @@ The implementation covers:
 
 ### Single-phase taxation — `gIBSCBSMono`
 
-For products with CST 620 (fuels, etc.) the group emitted inside `<IBSCBS>` is `<gIBSCBSMono>` instead of `<gIBSCBS>`. Per the official schema (`DFeTiposBasicos_v1.00.xsd`, type `TMonofasia`), the five single-phase fields live under the mandatory `<gMonoPadrao>` wrapper, in the order defined by the schema. In addition, `<vTotIBSMonoItem>` and `<vTotCBSMonoItem>` are SIBLINGS of `<gMonoPadrao>` (NOT children) and both are MANDATORY per schema (no `minOccurs=0`):
+For products with CST 620 (fuels, etc.) the group emitted inside `<IBSCBS>` is `<gIBSCBSMono>` instead of `<gIBSCBS>`. Since NT 2025.002-RTC v1.50 (schema PL_010h, enforced in production since 2026-11-03) `TMonofasia` holds one group per tax: `<gIBSMonoAdRem>` (or `gIBSMonoAdValorem`) and `<gCBSMonoAdRem>` (or `gCBSMonoAdValorem`), each with its own `<gMonoPadrao>`, followed by the MANDATORY item totals. PyNFe emits only the ad rem groups with `<gMonoPadrao>`; ad valorem, `gMonoReten`, `gMonoRet` and `gpBioDiferenca` are not supported:
 
 ```xml
 <gIBSCBSMono>
-  <gMonoPadrao>
-    <qBCMono>18.0000</qBCMono>
-    <adRemIBS>0.1000</adRemIBS>
-    <adRemCBS>0.0000</adRemCBS>
-    <vIBSMono>1.80</vIBSMono>
-    <vCBSMono>0.00</vCBSMono>
-  </gMonoPadrao>
+  <gIBSMonoAdRem>
+    <gMonoPadrao>
+      <qBCMono>18.0000</qBCMono>
+      <adRemIBS>0.1000</adRemIBS>
+      <vIBSMono>1.80</vIBSMono>
+    </gMonoPadrao>
+  </gIBSMonoAdRem>
+  <gCBSMonoAdRem>
+    <gMonoPadrao>
+      <qBCMono>18.0000</qBCMono>
+      <adRemCBS>0.0000</adRemCBS>
+      <vCBSMono>0.00</vCBSMono>
+    </gMonoPadrao>
+  </gCBSMonoAdRem>
   <vTotIBSMonoItem>1.80</vTotIBSMonoItem>
   <vTotCBSMonoItem>0.00</vTotCBSMonoItem>
 </gIBSCBSMono>
 ```
 
-| Field | Type | Description |
-|-------|------|-----------|
-| `qBCMono` | TDec1104RTC | Quantity taxed on the single-phase base |
-| `adRemIBS` | TDec_0302_04RTC | IBS ad rem rate (BRL amount per unit) |
-| `adRemCBS` | TDec_0302_04RTC | CBS ad rem rate (BRL amount per unit) |
-| `vIBSMono` | TDec1302RTC | Single-phase IBS amount |
-| `vCBSMono` | TDec1302RTC | Single-phase CBS amount |
-| `vTotIBSMonoItem` | TDec1302RTC | Item single-phase IBS total (sibling of `gMonoPadrao`) |
-| `vTotCBSMonoItem` | TDec1302RTC | Item single-phase CBS total (sibling of `gMonoPadrao`) |
+| Field | Entity attribute | Emitted in |
+|-------|------------------|-----------|
+| `qBCMono` | `ibscbs_q_bc_mono` | both `gMonoPadrao` groups |
+| `adRemIBS` | `ibscbs_ad_rem_ibs` | `gIBSMonoAdRem/gMonoPadrao` |
+| `vIBSMono` | `ibscbs_v_ibs_mono` | `gIBSMonoAdRem/gMonoPadrao` |
+| `adRemCBS` | `ibscbs_ad_rem_cbs` | `gCBSMonoAdRem/gMonoPadrao` |
+| `vCBSMono` | `ibscbs_v_cbs_mono` | `gCBSMonoAdRem/gMonoPadrao` |
+| `vTotIBSMonoItem` | `ibscbs_v_tot_ibs_mono_item` | `gIBSCBSMono` |
+| `vTotCBSMonoItem` | `ibscbs_v_tot_cbs_mono_item` | `gIBSCBSMono` |
 
 Attributes on the `NotaFiscalProduto` entity: `ibscbs_q_bc_mono`, `ibscbs_ad_rem_ibs`, `ibscbs_v_ibs_mono`, `ibscbs_ad_rem_cbs`, `ibscbs_v_cbs_mono`, `ibscbs_v_tot_ibs_mono_item`, `ibscbs_v_tot_cbs_mono_item`.
 
@@ -233,7 +240,7 @@ nota_fiscal = NotaFiscal(
 | `is_c_class_trib` | `cClassTribIS` | 6-digit cClassTribIS |
 | `is_vbc` | `vBCIS` | IS tax base; without it only CSTIS + cClassTribIS are emitted |
 | `is_aliquota` | `pIS` | IS rate (4 decimal places) |
-| `is_p_is_espec` | `pISEspec` | Ad rem rate, emitted when non-zero |
+| `is_p_is_espec` | `adRemIS` | Ad rem rate, emitted when non-zero |
 | `is_u_trib` / `is_q_trib` | `uTrib` / `qTrib` | Ad rem unit and quantity, emitted when `is_u_trib` is set |
 | `is_valor` | `vIS` | IS amount |
 
@@ -363,7 +370,7 @@ The totals live in a group **separate** from `<ICMSTot>`, as a sibling inside `<
 
 > The `gIBS` and `gCBS` subgroups are optional (`minOccurs="0"`) — emitted whenever any item carries `<gIBSCBS>`, even when every amount is zero. The `vDif`, `vDevTrib`, `vCredPres` and `vCredPresCondSus` fields are mandatory inside each subgroup: `vDif` is the sum of the item `gDif/vDif`; `vDevTrib`, `vCredPres` and `vCredPresCondSus` are emitted as "0.00" because no item group feeds them yet.
 >
-> The `gMono` subgroup is optional, but mandatory whenever any NF-e item carries `<gIBSCBSMono>` (CST 620, etc.). When emitted, **all six children** are mandatory (`vIBSMono`, `vCBSMono`, `vIBSMonoReten`, `vCBSMonoReten`, `vIBSMonoRet`, `vCBSMonoRet`). Omitting `<gMono>` in an NF-e with single-phase items makes SEFAZ reject it with `cStat 1119 - "Total de IBS e CBS nao informado"`. The `Reten`/`Ret` totals are not accumulated at item level yet (PyNFe still only emits `<gMonoPadrao>`), so they will be "0.00" until `<gMonoReten>` / `<gMonoRet>` / `<gMonoDif>` are supported at item level.
+> The `gMono` subgroup is optional, but mandatory whenever any NF-e item carries `<gIBSCBSMono>` (CST 620, etc.). When emitted, **all six children** are mandatory (`vIBSMono`, `vCBSMono`, `vIBSMonoReten`, `vCBSMonoReten`, `vIBSMonoRet`, `vCBSMonoRet`). Omitting `<gMono>` in an NF-e with single-phase items makes SEFAZ reject it with `cStat 1119 - "Total de IBS e CBS nao informado"`. The `Reten`/`Ret` totals are not accumulated at item level yet (PyNFe still only emits `<gMonoPadrao>`), so they will be "0.00" until `<gMonoReten>` / `<gMonoRet>` are supported at item level.
 
 ### Header — `cMunFGIBS` in `<ide>`
 

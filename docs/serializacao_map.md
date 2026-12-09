@@ -50,7 +50,7 @@ Abstract base for all serializers. Stores `_fonte_dados`, `_ambiente` (1=prod, 2
 | `_serializar_imposto_importacao()` | 1279-1301 | Import tax (II) |
 | `_serializar_imposto_ibscbs()` | 1310-1328 | **Reforma Tributaria** — emits `<IS>` (when `is_cst_selec`) then `<IBSCBS>` |
 | `_serializar_ibscbs()` | 1330-1369 | IBSCBS (IBS + CBS) — `<IBSCBS>`, item group routed on `ibscbs_grupo`; `_serializar_tributo_ibscbs()` emits rate, gDif, gRed, amount |
-| `_serializar_is()` | 1371-1386 | IS (Imposto Seletivo) — CSTIS, cClassTribIS, vBCIS/pIS/pISEspec/uTrib/qTrib/vIS |
+| `_serializar_is()` | 1371-1386 | IS (Imposto Seletivo) — CSTIS, cClassTribIS, vBCIS/pIS/adRemIS/uTrib/qTrib/vIS |
 | `_serializar_declaracao_importacao()` | 1388-1438 | Import declaration (DI) |
 
 ### ICMS Modalities Detail (within `_serializar_imposto_icms`)

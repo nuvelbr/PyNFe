@@ -1417,60 +1417,46 @@ class SerializacaoXML(Serializacao):
         etree.SubElement(grupo, tag_valor).text = "{:.2f}".format(valor or 0)
 
     def _serializar_gibscbs_mono(self, produto_servico, ibscbs):
-        """Serializa <gIBSCBSMono> para CSTs monofasicas (620).
+        """Serialize <gIBSCBSMono> for single-phase CSTs (620).
 
-        Estrutura obrigatoria por NT 2025.002-RTC (type TMonofasia do
-        DFeTiposBasicos_v1.00.xsd, sequencia gMonoPadrao -> gMonoReten ->
-        gMonoRet -> gMonoDif -> vTotIBSMonoItem -> vTotCBSMonoItem). Para
-        CST 620 "Tributacao monofasica padrao" emitimos apenas <gMonoPadrao>
-        com os cinco campos na ordem do schema, seguido pelos dois totais
-        item-level que sao REQUERIDOS pelo schema (sem minOccurs=0):
+        PL_010h layout (NT 2025.002-RTC v1.50, type TMonofasia), enforced in
+        production since 2026-11-03: one ad rem group per tax, each with its
+        own <gMonoPadrao>, followed by the mandatory item totals. The ad
+        valorem, gMonoReten, gMonoRet and gpBioDiferenca groups are not emitted.
 
             <gIBSCBSMono>
-                <gMonoPadrao>
-                    <qBCMono>TDec1104RTC (4 casas)</qBCMono>
-                    <adRemIBS>TDec_0302_04RTC (4 casas)</adRemIBS>
-                    <adRemCBS>TDec_0302_04RTC (4 casas)</adRemCBS>
-                    <vIBSMono>TDec1302RTC (2 casas)</vIBSMono>
-                    <vCBSMono>TDec1302RTC (2 casas)</vCBSMono>
-                </gMonoPadrao>
-                <vTotIBSMonoItem>TDec1302RTC (2 casas)</vTotIBSMonoItem>
-                <vTotCBSMonoItem>TDec1302RTC (2 casas)</vTotCBSMonoItem>
+                <gIBSMonoAdRem><gMonoPadrao>
+                    <qBCMono/><adRemIBS/><vIBSMono/>
+                </gMonoPadrao></gIBSMonoAdRem>
+                <gCBSMonoAdRem><gMonoPadrao>
+                    <qBCMono/><adRemCBS/><vCBSMono/>
+                </gMonoPadrao></gCBSMonoAdRem>
+                <vTotIBSMonoItem/>
+                <vTotCBSMonoItem/>
             </gIBSCBSMono>
-
-        IMPORTANT:
-        - O wrapper <gMonoPadrao> e obrigatorio. Antes da correcao da
-          DEV-1953 o grupo era emitido flat (sem o wrapper) e SEFAZ
-          rejeitava com cStat 225 "Falha no Schema XML da NFe (Elemento:
-          enviNFe/NFe[1]/infNFe/det[1]/imposto/IBSCBS/gIBSCBSMono/qBCMono)".
-        - A ordem <adRemCBS> antes de <vIBSMono> segue o schema oficial
-          (linhas 701-725 de DFeTiposBasicos_v1.00.xsd). A ordem anterior
-          (<vIBSMono> antes de <adRemCBS>) tambem violava o schema.
-        - <vTotIBSMonoItem> e <vTotCBSMonoItem> sao SIBLINGS de
-          <gMonoPadrao> (NAO filhos), ambos OBRIGATORIOS por schema (DEV-1954).
-          Sem eles SEFAZ rejeita com cStat 225 "Falha no Schema XML da NFe
-          (Elemento: ... gIBSCBSMono/)" (barra final indica fechamento).
         """
         gibscbs_mono = etree.SubElement(ibscbs, "gIBSCBSMono")
-        gmono_padrao = etree.SubElement(gibscbs_mono, "gMonoPadrao")
-        etree.SubElement(gmono_padrao, "qBCMono").text = "{:.4f}".format(
-            produto_servico.ibscbs_q_bc_mono or 0
-        )
-        etree.SubElement(gmono_padrao, "adRemIBS").text = "{:.4f}".format(
-            produto_servico.ibscbs_ad_rem_ibs or 0
-        )
-        etree.SubElement(gmono_padrao, "adRemCBS").text = "{:.4f}".format(
-            produto_servico.ibscbs_ad_rem_cbs or 0
-        )
-        etree.SubElement(gmono_padrao, "vIBSMono").text = "{:.2f}".format(
-            produto_servico.ibscbs_v_ibs_mono or 0
-        )
-        etree.SubElement(gmono_padrao, "vCBSMono").text = "{:.2f}".format(
-            produto_servico.ibscbs_v_cbs_mono or 0
-        )
-        # vTotIBSMonoItem / vTotCBSMonoItem: required siblings of <gMonoPadrao>
-        # per schema TMonofasia (DEV-1954). For a single-line mono item without
-        # retencao/diferimento, these equal vIBSMono/vCBSMono.
+        q_bc_mono = "{:.4f}".format(produto_servico.ibscbs_q_bc_mono or 0)
+        for grupo, tag_ad_rem, ad_rem, tag_valor, valor in (
+            (
+                "gIBSMonoAdRem",
+                "adRemIBS",
+                produto_servico.ibscbs_ad_rem_ibs,
+                "vIBSMono",
+                produto_servico.ibscbs_v_ibs_mono,
+            ),
+            (
+                "gCBSMonoAdRem",
+                "adRemCBS",
+                produto_servico.ibscbs_ad_rem_cbs,
+                "vCBSMono",
+                produto_servico.ibscbs_v_cbs_mono,
+            ),
+        ):
+            gmono_padrao = etree.SubElement(etree.SubElement(gibscbs_mono, grupo), "gMonoPadrao")
+            etree.SubElement(gmono_padrao, "qBCMono").text = q_bc_mono
+            etree.SubElement(gmono_padrao, tag_ad_rem).text = "{:.4f}".format(ad_rem or 0)
+            etree.SubElement(gmono_padrao, tag_valor).text = "{:.2f}".format(valor or 0)
         etree.SubElement(gibscbs_mono, "vTotIBSMonoItem").text = "{:.2f}".format(
             produto_servico.ibscbs_v_tot_ibs_mono_item or 0
         )
@@ -1489,7 +1475,7 @@ class SerializacaoXML(Serializacao):
         etree.SubElement(is_tag, "vBCIS").text = "{:.2f}".format(produto_servico.is_vbc)
         etree.SubElement(is_tag, "pIS").text = "{:.4f}".format(produto_servico.is_aliquota or 0)
         if produto_servico.is_p_is_espec:
-            etree.SubElement(is_tag, "pISEspec").text = "{:.4f}".format(
+            etree.SubElement(is_tag, "adRemIS").text = "{:.4f}".format(
                 produto_servico.is_p_is_espec
             )
         if produto_servico.is_u_trib:

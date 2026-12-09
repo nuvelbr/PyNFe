@@ -692,67 +692,32 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         cclass = xml.xpath("//ns:IBSCBS/ns:cClassTrib", namespaces=self.ns)[0].text
         self.assertEqual(cclass, "620006")
 
-        # <gIBSCBSMono> is emitted with <gMonoPadrao> wrapper (NT 2025.002-RTC)
+        self._assert_xsd_oficial(xml)
         gibscbs_mono = xml.xpath("//ns:IBSCBS/ns:gIBSCBSMono", namespaces=self.ns)
         self.assertEqual(len(gibscbs_mono), 1)
+        self.assertEqual(len(xml.xpath("//ns:IBSCBS/ns:gIBSCBS", namespaces=self.ns)), 0)
 
-        gmono_padrao = xml.xpath("//ns:IBSCBS/ns:gIBSCBSMono/ns:gMonoPadrao", namespaces=self.ns)
-        self.assertEqual(len(gmono_padrao), 1)
-
-        # <gIBSCBS> is NOT emitted (we use monophasic instead)
-        gibscbs = xml.xpath("//ns:IBSCBS/ns:gIBSCBS", namespaces=self.ns)
-        self.assertEqual(len(gibscbs), 0)
-
-        # Verify the 5 required monophasic fields in correct order
-        q_bc_mono = xml.xpath("//ns:gMonoPadrao/ns:qBCMono", namespaces=self.ns)[0].text
-        self.assertEqual(q_bc_mono, "18.0000")
-
-        ad_rem_ibs = xml.xpath("//ns:gMonoPadrao/ns:adRemIBS", namespaces=self.ns)[0].text
-        self.assertEqual(ad_rem_ibs, "0.0000")
-
-        v_ibs_mono = xml.xpath("//ns:gMonoPadrao/ns:vIBSMono", namespaces=self.ns)[0].text
-        self.assertEqual(v_ibs_mono, "0.00")
-
-        ad_rem_cbs = xml.xpath("//ns:gMonoPadrao/ns:adRemCBS", namespaces=self.ns)[0].text
-        self.assertEqual(ad_rem_cbs, "0.0000")
-
-        v_cbs_mono = xml.xpath("//ns:gMonoPadrao/ns:vCBSMono", namespaces=self.ns)[0].text
-        self.assertEqual(v_cbs_mono, "0.00")
-
-        # Field order per schema TMonofasia/gMonoPadrao:
-        # qBCMono, adRemIBS, adRemCBS, vIBSMono, vCBSMono
-        # (adRemCBS must come BEFORE vIBSMono per DFeTiposBasicos_v1.00.xsd)
-        padrao_elem = gmono_padrao[0]
-        field_names = [child.tag.split("}")[-1] for child in padrao_elem]
+        # PL_010h TMonofasia: one ad rem group per tax, then the item totals.
         self.assertEqual(
-            field_names,
-            ["qBCMono", "adRemIBS", "adRemCBS", "vIBSMono", "vCBSMono"],
+            [etree.QName(e).localname for e in gibscbs_mono[0]],
+            ["gIBSMonoAdRem", "gCBSMonoAdRem", "vTotIBSMonoItem", "vTotCBSMonoItem"],
         )
-
-        # DEV-1954: vTotIBSMonoItem / vTotCBSMonoItem must be SIBLINGS of
-        # <gMonoPadrao> (children of <gIBSCBSMono>) — NOT children of
-        # <gMonoPadrao>. Both are REQUIRED by schema TMonofasia.
-        v_tot_ibs = xml.xpath("//ns:IBSCBS/ns:gIBSCBSMono/ns:vTotIBSMonoItem", namespaces=self.ns)
-        self.assertEqual(len(v_tot_ibs), 1)
-        self.assertEqual(v_tot_ibs[0].text, "0.00")
-        v_tot_cbs = xml.xpath("//ns:IBSCBS/ns:gIBSCBSMono/ns:vTotCBSMonoItem", namespaces=self.ns)
-        self.assertEqual(len(v_tot_cbs), 1)
-        self.assertEqual(v_tot_cbs[0].text, "0.00")
-
-        # Totals must NOT be children of <gMonoPadrao> (common misreading of schema)
-        wrong_v_tot_ibs = xml.xpath("//ns:gMonoPadrao/ns:vTotIBSMonoItem", namespaces=self.ns)
-        self.assertEqual(len(wrong_v_tot_ibs), 0)
-        wrong_v_tot_cbs = xml.xpath("//ns:gMonoPadrao/ns:vTotCBSMonoItem", namespaces=self.ns)
-        self.assertEqual(len(wrong_v_tot_cbs), 0)
-
-        # Direct children of <gIBSCBSMono> must be in schema order:
-        # gMonoPadrao -> vTotIBSMonoItem -> vTotCBSMonoItem
-        gibscbs_mono_elem = gibscbs_mono[0]
-        direct_children = [child.tag.split("}")[-1] for child in gibscbs_mono_elem]
+        for grupo, campos in (
+            ("gIBSMonoAdRem", ["qBCMono", "adRemIBS", "vIBSMono"]),
+            ("gCBSMonoAdRem", ["qBCMono", "adRemCBS", "vCBSMono"]),
+        ):
+            padrao = xml.xpath(f"//ns:gIBSCBSMono/ns:{grupo}/ns:gMonoPadrao", namespaces=self.ns)
+            self.assertEqual(len(padrao), 1)
+            self.assertEqual([etree.QName(e).localname for e in padrao[0]], campos)
+            self.assertEqual([e.text for e in padrao[0]], ["18.0000", "0.0000", "0.00"])
         self.assertEqual(
-            direct_children,
-            ["gMonoPadrao", "vTotIBSMonoItem", "vTotCBSMonoItem"],
+            xml.xpath("//ns:gIBSCBSMono/ns:vTotIBSMonoItem", namespaces=self.ns)[0].text, "0.00"
         )
+        self.assertEqual(
+            xml.xpath("//ns:gIBSCBSMono/ns:vTotCBSMonoItem", namespaces=self.ns)[0].text, "0.00"
+        )
+        for ausente in ("gIBSMonoAdValorem", "gCBSMonoAdValorem", "gMonoReten", "gMonoRet"):
+            self.assertEqual(len(xml.xpath(f"//ns:{ausente}", namespaces=self.ns)), 0)
 
     def test_cst620_monofasica_com_valores_calculados(self):
         """CST 620 with non-zero ad rem rates produces non-zero monophasic values.
@@ -785,22 +750,26 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
 
         xml = self._serializar_e_assinar()
 
-        self._assert_xsd_oficial_rejeita(xml, "gMonoPadrao")
-        # Values live under <gIBSCBSMono>/<gMonoPadrao> per NT 2025.002-RTC
+        self._assert_xsd_oficial(xml)
         self.assertEqual(
-            xml.xpath("//ns:gMonoPadrao/ns:qBCMono", namespaces=self.ns)[0].text, "100.0000"
+            xml.xpath("//ns:gIBSMonoAdRem/ns:gMonoPadrao/ns:qBCMono", namespaces=self.ns)[0].text,
+            "100.0000",
         )
         self.assertEqual(
-            xml.xpath("//ns:gMonoPadrao/ns:adRemIBS", namespaces=self.ns)[0].text, "0.1500"
+            xml.xpath("//ns:gIBSMonoAdRem/ns:gMonoPadrao/ns:adRemIBS", namespaces=self.ns)[0].text,
+            "0.1500",
         )
         self.assertEqual(
-            xml.xpath("//ns:gMonoPadrao/ns:vIBSMono", namespaces=self.ns)[0].text, "15.00"
+            xml.xpath("//ns:gIBSMonoAdRem/ns:gMonoPadrao/ns:vIBSMono", namespaces=self.ns)[0].text,
+            "15.00",
         )
         self.assertEqual(
-            xml.xpath("//ns:gMonoPadrao/ns:adRemCBS", namespaces=self.ns)[0].text, "0.8500"
+            xml.xpath("//ns:gCBSMonoAdRem/ns:gMonoPadrao/ns:adRemCBS", namespaces=self.ns)[0].text,
+            "0.8500",
         )
         self.assertEqual(
-            xml.xpath("//ns:gMonoPadrao/ns:vCBSMono", namespaces=self.ns)[0].text, "85.00"
+            xml.xpath("//ns:gCBSMonoAdRem/ns:gMonoPadrao/ns:vCBSMono", namespaces=self.ns)[0].text,
+            "85.00",
         )
         # DEV-1954: item-level totals equal the mono values for single-line items
         self.assertEqual(
@@ -1245,12 +1214,6 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         schema = etree.XMLSchema(etree.parse(XSD_NFE_RTC))
         self.assertTrue(schema.validate(xml), schema.error_log)
 
-    def _assert_xsd_oficial_rejeita(self, xml, elemento):
-        # PL_010h reshaped this group; the serializer still emits the PL_010f layout.
-        schema = etree.XMLSchema(etree.parse(XSD_NFE_RTC))
-        self.assertFalse(schema.validate(xml))
-        self.assertIn(f"}}{elemento}'", str(schema.error_log))
-
     def _produto_reduzido(self, nf, cst, codigo, p_dif):
         """Item at 2027 reference rates with a 60% reduction; ``p_dif`` 100 defers it all."""
         dif = p_dif == Decimal("100")
@@ -1366,7 +1329,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
 
         xml = self._serializar_e_assinar()
 
-        self._assert_xsd_oficial_rejeita(xml, "pISEspec")
+        self._assert_xsd_oficial(xml)
         dets = xml.xpath("//ns:det/ns:imposto", namespaces=self.ns)
         self.assertEqual([etree.QName(e).localname for e in dets[0]][-2:], ["IS", "IBSCBS"])
         ad_valorem, ad_rem = xml.xpath("//ns:det/ns:imposto/ns:IS", namespaces=self.ns)
@@ -1377,7 +1340,7 @@ class ReformaTributariaSerializacaoTestCase(unittest.TestCase):
         self.assertEqual(ad_valorem.findtext("ns:CSTIS", namespaces=self.ns), "000")
         self.assertEqual(
             [etree.QName(e).localname for e in ad_rem],
-            ["CSTIS", "cClassTribIS", "vBCIS", "pIS", "pISEspec", "uTrib", "qTrib", "vIS"],
+            ["CSTIS", "cClassTribIS", "vBCIS", "pIS", "adRemIS", "uTrib", "qTrib", "vIS"],
         )
         self.assertEqual(len(xml.xpath("//ns:det[3]/ns:imposto/ns:IS", namespaces=self.ns)), 0)
 

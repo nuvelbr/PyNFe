@@ -1081,6 +1081,7 @@ class NotaFiscalProduto(Entidade):
 
     # IBSCBS group (Group UB)
     ibscbs_cst = str()  # CST 3-digit (e.g. "000", "222")
+    codigo_atividade_simples_nacional = str()  # cAtivSN (NT 2026.005): "01"-"04", "90"
     ibscbs_grupo = str()  # item group: flags.IBSCBS_GRUPO_*; any other value emits no group
     ibscbs_c_class_trib = str()  # cClassTrib 6-digit classification code
     ibscbs_vbc = Decimal()  # vBC - shared base de calculo for IBS + CBS

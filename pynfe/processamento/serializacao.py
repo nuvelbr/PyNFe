@@ -143,6 +143,8 @@ class SerializacaoXML(Serializacao):
             if emitente.cnae_fiscal:
                 etree.SubElement(raiz, "CNAE").text = emitente.cnae_fiscal
         etree.SubElement(raiz, "CRT").text = emitente.codigo_de_regime_tributario
+        if emitente.tipo_de_regime_ibscbs:
+            etree.SubElement(raiz, "tpRegimeIBSCBS").text = emitente.tipo_de_regime_ibscbs
         if retorna_string:
             return etree.tostring(raiz, encoding="unicode", pretty_print=True)
         else:
@@ -347,6 +349,10 @@ class SerializacaoXML(Serializacao):
             1=Valor do item (vProd) compõe o valor total da NF-e (vProd) (v2.0)
         """
         etree.SubElement(prod, "indTot").text = str(produto_servico.ind_total)
+        if produto_servico.codigo_atividade_simples_nacional:
+            etree.SubElement(
+                prod, "cAtivSN"
+            ).text = produto_servico.codigo_atividade_simples_nacional
 
         # DI - Declaração de Importação
         self._serializar_declaracao_importacao(
